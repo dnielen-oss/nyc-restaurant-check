@@ -301,3 +301,58 @@ better" under each number.
   common cuisines).
 - **Fewer rated areas in the last 12 months:** 100 of 177 ZIP code areas have enough inspections to
   compare in the last 12 months (157 with no date filter). The rest are shown as "not enough data".
+
+## 18. One palette: Brownstone
+
+Of the two palettes shown at stage 3, Brownstone was chosen (warm brown frame, teal accent). The
+switch and the second palette are removed. The meaning colors (#15) don't change: blue is better,
+rust is worse, taxi yellow is what you picked.
+
+## 19. ZIP ratings use inspections since 2022
+
+In the last 12 months only 100 of 177 ZIP code areas have enough inspections to compare; since 2022,
+157 do. So the ZIP ratings, the map colors and the five ratings in "Your selection" always use
+inspections since 2022 (Jan 2022 to the newest month). The cards and charts still follow the Time
+switch. The map says so in a tag above it ("Rated on inspections since 2022 ...") and in the note
+under the legend.
+
+## 20. The map fits the five boroughs
+
+Every map fits the box around NYC's ZIP code areas, so little of New Jersey or Long Island shows and
+ZIP codes are bigger to click. The map measures its own width and is 760 px tall: taller than wide
+at laptop widths, which suits the city's shape.
+
+## 21. Trends start in January 2024
+
+The city's file keeps only restaurants that are still open, so old months are thin: 20-365
+inspections a month in 2022, 516-1,433 in 2023, 1,400+ from 2024. Monthly trends start in Jan 2024
+and leave out the newest month, which is not complete. "Went up / down" compares the first three
+months with the last three. Each chart says "Starts in Jan 2024: older months are thin."
+
+## 22. The topic pages
+
+- **Grades & Scores:** B or C right now, grade pending, average score, inspections in the C range;
+  the grade mix, score bands, the A-grade trend, cuisines with the most and fewest A grades (30+
+  graded restaurants; click one to filter), and restaurants graded C recently.
+- **Violations & Pests:** violations per inspection, inspections that found pests, the pest found
+  most often, rat signs at restaurant buildings; kinds of problems, the 10 most common violations
+  (rust = critical, full wording on hover), pests found inside, the pest trend, rodent results and
+  recent pest findings. The "Pests" violation group is called "Pests or what attracts them", since
+  it includes gaps and garbage and so is higher than pests found.
+- **Closures:** closed right now, closed twice or more, most common problem at closures, borough with
+  the most closures (per 1,000 inspections; follows the Cuisine filter only); reasons, the trend, the
+  boroughs and the 15 newest closures with "Still closed" or "Reopened".
+- All pages share the frame, filters and "Your selection". Lists open the restaurant page.
+
+## 23. The restaurant page
+
+- **Find a Restaurant** with nothing picked shows a big search box and the 8 most recently inspected
+  restaurants. The filter bar there is just the search, since the other filters don't apply.
+- **A restaurant** shows its name, address, neighborhood and cuisine; an alert if it is closed now;
+  four tiles (grade right now, newest score, times closed, rat signs at its building); its newest
+  violations; a score chart; every inspection; and the rodent inspections of its building.
+- **Scores leave out reopening visits.** They often score 0 and would suggest a big improvement. The
+  "Newest score" tile and the chart use first visits and re-checks only; the table shows every visit.
+- **Rat signs are for the building** (matched by building lot), which can hold several businesses and
+  homes. The page says so each time.
+- "Your selection" shows the restaurant's ZIP code.

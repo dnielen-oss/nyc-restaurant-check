@@ -1,0 +1,62 @@
+##! experimental { access_modifiers givens }
+
+// RESTAURANT page: one restaurant (RESTAURANT = its CAMIS id), reached from search and lists.
+// Layout in restaurant.jsx. Rodent results are for the building lot: "at this building".
+import "../restaurant_check.malloy"
+import "../givens.malloy"
+import "shared/common.malloy"
+
+#" One restaurant: its grade, scores, violations, closures and rodent inspections at its building.
+# artifact { title="Restaurant" }
+query: rest_info is restaurants -> {
+  where: camis ~ $RESTAURANT
+  group_by:
+    camis, name, address, borough_name, zip_area, neighborhood, cuisine, current_grade, is_inspected, is_closed_now, bbl
+    grade_date is status.current_grade_date
+    latest_score is status.latest_score
+    latest_score_date is status.latest_score_date
+    closures is status.closures
+    last_closed is status.last_closed
+    inspections is status.inspections
+    first_inspection is status.first_inspection
+    newest_inspection is status.newest_inspection
+    building_restaurants is building_lot.restaurant_count
+    rodent_inspections is building_lot.rodent_inspections
+    with_active_signs is building_lot.with_active_signs
+    rodent_passed is building_lot.passed
+    rodent_inspections_12m is building_lot.rodent_inspections_12m
+    with_active_signs_12m is building_lot.with_active_signs_12m
+    last_rodent_inspection is building_lot.last_rodent_inspection
+    last_active_signs is building_lot.last_active_signs
+}
+// Every inspection, newest first.
+query: rest_inspections is inspections -> {
+  where: camis ~ $RESTAURANT
+  group_by: inspection_date, program, inspection_stage, result, grade_name, inspection_score, violations_cited, critical_violations, pest_findings, is_closure
+  order_by: inspection_date desc
+}
+// Every violation, newest first.
+query: rest_violations is violations -> {
+  where: camis ~ $RESTAURANT, has_violation
+  group_by: inspection_date, violation, severity, violation_group, is_pest_finding
+  aggregate: violation_count
+  order_by: inspection_date desc, severity asc
+}
+// Rodent inspections at the restaurant's building lot, newest first.
+source: rest_rodent_rows is rodent_inspections extend {
+  join_many: r is restaurants on r.bbl = bbl
+}
+query: rest_rodents is rest_rodent_rows -> {
+  where: r.camis ~ $RESTAURANT, is_inspection
+  group_by: inspection_date, inspection_type, result_group
+  order_by: inspection_date desc
+  limit: 12
+}
+// With no restaurant picked: restaurants inspected most recently, to try.
+query: rest_examples is restaurants -> {
+  where: is_inspected
+  group_by: camis, name, address, zip_area, cuisine, current_grade
+    newest is status.newest_inspection
+  order_by: newest desc, name
+  limit: 8
+}

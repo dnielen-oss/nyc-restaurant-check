@@ -1,0 +1,60 @@
+##! experimental { access_modifiers givens }
+
+// GRADES & SCORES page. Layout in grades.jsx. Filters and shared queries: shared/common.malloy.
+// A lower score is better: 0-13 is an A, 14-27 a B, 28 or more a C. "Grade pending" is not a C.
+import "../restaurant_check.malloy"
+import "../givens.malloy"
+import "shared/common.malloy"
+
+// ── Cards ────────────────────────────────────────────────────────────────────────────────────
+#" What grades do NYC restaurants have? Current grades, inspection scores and A grades by cuisine, for the chosen borough, ZIP code area, cuisine and time.
+# artifact { title="Grades & Scores" }
+query: grade_cards is sel_restaurants -> {
+  aggregate: restaurant_count, inspected_count, graded_restaurants, current_a_count, current_b_count, current_c_count, current_pending_count
+  bc_share is (current_b_count + current_c_count) / nullif(graded_restaurants, 0)
+}
+query: score_cards is sel_inspections -> {
+  where: inspection_score is not null
+  aggregate: inspection_count, avg_score, graded_count, grade_a_count, grade_a_share
+}
+query: city_scores is inspections -> {
+  where: inspection_score is not null, restaurant.cuisine ~ $CUISINE, inspection_date ~ $PERIOD
+  aggregate: avg_score, grade_a_share
+}
+
+// ── Charts ───────────────────────────────────────────────────────────────────────────────────
+// Every restaurant's grade right now (its newest grade).
+query: grade_mix is sel_restaurants -> {
+  group_by: current_grade
+  aggregate: restaurant_count
+}
+// Scores at inspections in the chosen time, in the three grade ranges.
+query: score_bands is sel_inspections -> {
+  where: inspection_score is not null
+  group_by: score_band
+  aggregate: inspection_count
+  order_by: score_band
+}
+// Share of graded inspections that gave an A, month by month since 2022.
+query: grade_trend is sel_inspections_trend -> {
+  group_by: trend_month is inspection_month
+  aggregate: grade_a_share, graded_count, avg_score
+  order_by: trend_month
+}
+// A grades right now by cuisine (cuisines with 30+ graded restaurants).
+query: cuisine_grades is sel_restaurants -> {
+  where: cuisine is not null
+  group_by: cuisine
+  aggregate: current_a_share, graded_restaurants, current_c_count
+  having: graded_restaurants >= 30
+  order_by: current_a_share desc
+}
+// Restaurants with a C right now, newest grade first.
+query: c_restaurants is sel_restaurants -> {
+  where: current_grade = 'C'
+  group_by: camis, name, address, zip_area, cuisine, current_grade
+    grade_date is status.current_grade_date
+    latest_score is status.latest_score
+  order_by: grade_date desc
+  limit: 15
+}

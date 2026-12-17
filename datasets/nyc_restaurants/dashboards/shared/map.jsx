@@ -135,8 +135,25 @@ const stepScale = (colors) => colors.map((c, i) => [i / 4, c]);
 // rows: [{ id, shape, step (0..4 or null) }]. Areas with step null are gray ("not enough data").
 // pick: id picked (taxi-yellow outline over a dark edge; the map zooms to it); focus: id hovered in
 // the list (dark outline). onPick(id) when an area is clicked (clicking the picked one clears it).
-export function StepMap({ rows, hover, pick = "", focus = null, onPick, height = 620, width = 820, ariaLabel, opacity = 0.78 }) {
+export function StepMap({ rows, hover, pick = "", focus = null, onPick, height = 760, ariaLabel, opacity = 0.78 }) {
   const [hov, setHov] = useState(null);
+  // The map's real width, so the city fits it exactly (DECISIONS.md #20).
+  const box = useRef(null);
+  const [width, setWidth] = useState(800);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => { const w = Math.round(el.clientWidth); if (w > 0) setWidth((old) => (Math.abs(old - w) > 8 ? w : old)); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // The five boroughs: the box around every ZIP code area on the map.
+  const cityBounds = useMemo(() => {
+    if (!rows.length) return NYC_BOUNDS;
+    return rows.reduce((b, r) => { const x = boundsOf(r.shape);
+      return { lat0: Math.min(b.lat0, x.lat0), lat1: Math.max(b.lat1, x.lat1), lon0: Math.min(b.lon0, x.lon0), lon1: Math.max(b.lon1, x.lon1) }; },
+      { lat0: 90, lat1: -90, lon0: 180, lon1: -180 });
+  }, [rows]);
   const geo = useMemo(() => ({ type: "FeatureCollection",
     features: rows.map((r) => ({ type: "Feature", id: r.id, properties: {}, geometry: JSON.parse(r.shape) })) }), [rows]);
   const withStep = rows.filter((r) => r.step != null), noStep = rows.filter((r) => r.step == null);
@@ -157,13 +174,13 @@ export function StepMap({ rows, hover, pick = "", focus = null, onPick, height =
         line: { width: 4, color: C.picked }, hoverinfo: "skip" }] : []),
   ], [geo, rows, pickOn ? pick : "", focusOn ? focus : "", opacity]);
   const pickRow = pickOn ? rows.find((r) => r.id === pick) : null;
-  const view = useMemo(() => (pickRow ? fitBounds(boundsOf(pickRow.shape), width, height, 6) : fitBounds(NYC_BOUNDS, width, height)),
-    [width, height, pickRow]);
+  const view = useMemo(() => (pickRow ? fitBounds(boundsOf(pickRow.shape), width, height, 6) : fitBounds(cityBounds, width, height, 1.02)),
+    [width, height, pickRow, cityBounds]);
   const row = hov ? rows.find((r) => r.id === hov.id) : null;
   const flip = hov && hov.pos && hov.pos.x > hov.pos.w - 300;
   return (
-    <div style={{ position: "relative" }} onMouseLeave={() => setHov(null)}>
-      <SafeMap traces={traces} view={view} height={height} viewKey={`step-map-${pickRow ? pick : "all"}`} ariaLabel={ariaLabel}
+    <div ref={box} style={{ position: "relative" }} onMouseLeave={() => setHov(null)}>
+      <SafeMap traces={traces} view={view} height={height} viewKey={`step-map-${pickRow ? pick : "all"}-${width}`} ariaLabel={ariaLabel}
                onHover={(id, pos) => setHov(id ? { id, pos } : null)}
                onClick={(id) => { if (onPick && rows.some((r) => r.id === id)) onPick(id === pick ? "" : id); }} />
       {row && hov.pos ? (

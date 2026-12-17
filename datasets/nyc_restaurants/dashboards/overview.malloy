@@ -5,24 +5,7 @@
 // ending at the newest inspection in the data (build_info).
 import "../restaurant_check.malloy"
 import "../givens.malloy"
-
-// What the filters pick: restaurants in the borough, ZIP code area and cuisine.
-// Restaurants with no ZIP code area still count for the city and their borough.
-source: sel_inspections is inspections extend {
-  where: restaurant.borough_name ~ $BOROUGH, restaurant.zip_area ~ $ZIP, restaurant.cuisine ~ $CUISINE, inspection_date ~ $PERIOD
-}
-source: sel_restaurants is restaurants extend {
-  where: borough_name ~ $BOROUGH, zip_area ~ $ZIP, cuisine ~ $CUISINE
-}
-// Rodent results belong to the building lot, not one restaurant: no Cuisine filter here.
-source: sel_rodents is rodent_inspections extend {
-  where: building_lot.borough ~ $BOROUGH, building_lot.zip_area ~ $ZIP, inspection_date ~ $PERIOD
-}
-
-// ── Dates on the page ────────────────────────────────────────────────────────────────────────
-query: data_dates is build_info -> {
-  select: built_on, city_file_date, newest_inspection, last_12_months_from, newest_rodent_inspection, rodents_from
-}
+import "shared/common.malloy"
 
 // ── At a glance ──────────────────────────────────────────────────────────────────────────────
 #" How clean are NYC's restaurants? Current grades, critical violations, closures and rat signs at restaurant buildings, for the chosen borough, ZIP code area, cuisine and time.
@@ -59,22 +42,4 @@ query: map_zips is zip_stats -> {
     grade_a_share, closure_count, closures_per_1000, critical_rate, pest_rate,
     buildings_inspected, buildings_with_active_signs, building_active_share, is_rated, is_rodent_rated,
     grade_rating, closure_rating, critical_rating, pest_rating, rodent_rating
-}
-
-// ── "Your selection" ─────────────────────────────────────────────────────────────────────────
-query: panel_zips is zip_stats -> {
-  select: zip_area, borough, neighborhoods, grade_rating, closure_rating, critical_rating, pest_rating, rodent_rating
-}
-// Nearby: restaurants in each ZIP code area (all cuisines), closed now, the three most common cuisines.
-query: panel_nearby is restaurants -> {
-  where: zip_area is not null
-  group_by: zip_area
-  aggregate: restaurant_count, closed_now_count
-  nest: top_cuisines is {
-    where: cuisine is not null
-    group_by: cuisine
-    aggregate: restaurant_count
-    order_by: restaurant_count desc
-    limit: 3
-  }
 }

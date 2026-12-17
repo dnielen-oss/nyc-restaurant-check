@@ -1,0 +1,61 @@
+##! experimental { access_modifiers givens }
+
+// CLOSURES page. Layout in closures.jsx. Filters and shared queries: shared/common.malloy.
+// A closure is counted once, from "closed" until "re-opened" (DECISIONS.md #10).
+import "../restaurant_check.malloy"
+import "../givens.malloy"
+import "shared/common.malloy"
+
+// ── Cards ────────────────────────────────────────────────────────────────────────────────────
+#" Which restaurants did inspectors close? Closures, restaurants closed more than once, closed right now and the reasons, for the chosen borough, ZIP code area, cuisine and time.
+# artifact { title="Closures" }
+query: closure_cards is sel_inspections -> {
+  group_by: camis
+  aggregate: closures is closure_count
+} -> {
+  aggregate:
+    restaurants_closed is count() { where: closures >= 1 }
+    closed_twice is count() { where: closures >= 2 }
+}
+query: closed_now_card is sel_restaurants -> {
+  aggregate: closed_now_count, inspected_count
+}
+
+// ── Charts ───────────────────────────────────────────────────────────────────────────────────
+// Closures per 1,000 inspections, month by month since 2022.
+query: closure_trend is sel_inspections_trend -> {
+  group_by: trend_month is inspection_month
+  aggregate: closures_per_1000, closure_count, inspection_count
+  order_by: trend_month
+}
+// Closures per 1,000 inspections in each borough (Cuisine and time filters only).
+query: closures_by_borough is inspections -> {
+  where: restaurant.cuisine ~ $CUISINE, inspection_date ~ $PERIOD, restaurant.borough_name != 'Unknown'
+  group_by: borough is restaurant.borough_name
+  aggregate: closures_per_1000, closure_count, inspection_count
+  order_by: closures_per_1000 desc
+}
+// What inspectors found at the visits that closed a restaurant (share of closing visits).
+query: closure_reasons is sel_violations -> {
+  where: result = 'Closed', has_violation
+  group_by: violation_group
+  aggregate: inspection_count
+  order_by: inspection_count desc
+}
+query: closing_visits is sel_violations -> {
+  where: result = 'Closed'
+  aggregate: inspection_count
+}
+// The newest closures.
+query: recent_closures is sel_inspections -> {
+  where: is_closure
+  group_by: camis, inspection_date
+    name is restaurant.name
+    address is restaurant.address
+    zip_area is restaurant.zip_area
+    cuisine is restaurant.cuisine
+    current_grade is restaurant.current_grade
+    still_closed is restaurant.is_closed_now
+  order_by: inspection_date desc
+  limit: 15
+}

@@ -1,0 +1,64 @@
+##! experimental { access_modifiers givens }
+
+// VIOLATIONS & PESTS page. Layout in violations.jsx. Filters and shared queries: shared/common.malloy.
+// Violations are what the inspector found, not complaints. Rat signs are per building lot.
+import "../restaurant_check.malloy"
+import "../givens.malloy"
+import "shared/common.malloy"
+
+// ── Cards ────────────────────────────────────────────────────────────────────────────────────
+#" What do inspectors find? Violations, critical violations, pests found inside restaurants and rat signs at restaurant buildings, for the chosen borough, ZIP code area, cuisine and time.
+# artifact { title="Violations & Pests" }
+query: violation_cards is sel_inspections -> {
+  aggregate: inspection_count, total_violations, violations_per_inspection, pest_inspection_count, pest_rate
+}
+query: city_violation_cards is inspections -> {
+  where: restaurant.cuisine ~ $CUISINE, inspection_date ~ $PERIOD
+  aggregate: violations_per_inspection, pest_rate
+}
+query: rodent_cards is sel_rodents -> {
+  where: is_inspection
+  aggregate: rodent_inspection_count, active_signs_count, passed_count, failed_other_count, active_signs_share
+}
+
+// ── Charts ───────────────────────────────────────────────────────────────────────────────────
+// Kinds of violations (one count per inspection that had at least one of that kind).
+query: violation_kinds is sel_violations -> {
+  where: has_violation
+  group_by: violation_group
+  aggregate: violation_count, critical_violation_count, inspection_count
+  order_by: inspection_count desc
+}
+// The most common violations.
+query: top_violations is sel_violations -> {
+  where: has_violation
+  group_by: violation, severity
+  aggregate: violation_count
+  order_by: violation_count desc
+  limit: 10
+}
+// Which pests inspectors found inside (one count per inspection).
+query: pest_kinds is sel_violations -> {
+  where: is_pest_finding
+  group_by: pest_type
+  aggregate: inspection_count
+  order_by: inspection_count desc
+}
+// Share of inspections that found pests, month by month since 2022.
+query: pest_trend is sel_inspections_trend -> {
+  group_by: trend_month is inspection_month
+  aggregate: pest_rate, inspection_count
+  order_by: trend_month
+}
+// Recent inspections that found pests inside.
+query: recent_pests is sel_inspections -> {
+  where: has_pest_finding
+  group_by: camis, inspection_date, pest_findings
+    name is restaurant.name
+    address is restaurant.address
+    zip_area is restaurant.zip_area
+    cuisine is restaurant.cuisine
+    current_grade is restaurant.current_grade
+  order_by: inspection_date desc
+  limit: 12
+}

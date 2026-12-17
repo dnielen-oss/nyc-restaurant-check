@@ -2,34 +2,20 @@
 // centered page tabs, one-row filter bar, centered 1240 px column), number formats, ratings, and the
 // cards, "How to use this page" box, "About this data" box and restaurant search the pages use.
 // Built from Seattle Rent Check's shared/ui.jsx (DECISIONS.md #14).
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { filters, useGiven, useQuery, useUrlState } from "@malloyyo/dashboard";
 
 // ── Colors: one meaning = one color, everywhere (cards, maps, charts, tables) ───────────────
-// Two NYC-inspired palettes (colors only, no logos or team names), clearly different in the
-// frame. The MEANING colors are the same in both (DECISIONS.md #15):
+// The "Brownstone" palette (brownstone and limestone on a warm off-white, patina-green links), chosen
+// by the user after stage 3 (DECISIONS.md #18). MEANING colors (DECISIONS.md #15):
 //   better = blue, worse = rust (a colorblind-safe pair), about average = warm gray,
 //   what you picked = taxi yellow, drawn with a dark edge so it shows on any color.
-//   H "Harbor": deep harbor navy and steel blue on crisp white.
-//   B "Brownstone": brownstone and limestone on a warm off-white, with a patina-green accent.
-export const PALETTE = "H";
-const PALETTES = {
-  H: {
-    name: "Harbor",
-    header: "#14304D", headerLine: "#0F263E", tabText: "#CFE0EE", underline: "#8CC0E6",
-    navy: "#14304D", text: "#15212C", sub: "#4B5B69", faint: "#6B7A87",
-    bg: "#FFFFFF", card: "#FFFFFF", border: "#D3DEE8", line: "#E7EEF4", inputBorder: "#8DA3B6",
-    chrome: "#E8F0F7", chromeLine: "#C4D6E6", accent: "#1B5E92", accentSoft: "#E3EEF8",
-    noteText: "#2E3F50", noteBg: "#EEF3F8",
-  },
-  B: {
-    name: "Brownstone",
-    header: "#3B2F2A", headerLine: "#2E2420", tabText: "#EADFD3", underline: "#D8BC94",
-    navy: "#4A3328", text: "#2A221E", sub: "#5E534C", faint: "#7A6F67",
-    bg: "#FAF6F0", card: "#FFFFFF", border: "#E4D9CB", line: "#EFE7DC", inputBorder: "#A69683",
-    chrome: "#F2EADF", chromeLine: "#DCCDB9", accent: "#2F6660", accentSoft: "#E3EFEC",
-    noteText: "#4A3A30", noteBg: "#F4EEE6",
-  },
+const FRAME = {
+  header: "#3B2F2A", headerLine: "#2E2420", tabText: "#EADFD3", underline: "#D8BC94",
+  navy: "#4A3328", text: "#2A221E", sub: "#5E534C", faint: "#7A6F67",
+  bg: "#FAF6F0", card: "#FFFFFF", border: "#E4D9CB", line: "#EFE7DC", inputBorder: "#A69683",
+  chrome: "#F2EADF", chromeLine: "#DCCDB9", accent: "#2F6660", accentSoft: "#E3EFEC",
+  noteText: "#4A3A30", noteBg: "#F4EEE6",
 };
 export const C = {
   // meanings: the same in both palettes
@@ -41,7 +27,7 @@ export const C = {
   worseText: "#96431A",     // 6.6:1 on white
   averageText: "#5A5650",
   noData: "#F7F7F5",        // not enough data: near white, dashed edge in legends
-  ...PALETTES[PALETTE],
+  ...FRAME,
 };
 // "#1D6B45" -> "rgba(29,107,69,0.5)"
 export const rgba = (hex, a) => `rgba(${[1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)).join(",")},${a})`;
@@ -52,13 +38,14 @@ export const rgba = (hex, a) => `rgba(${[1, 3, 5].map((k) => parseInt(hex.slice(
 // them into ONE direction: 0 much better ... 4 much worse, so a rating can't be misread
 // (DECISIONS.md #16). "Much lower / much higher" stays in the hover text.
 export const RATINGS = [
-  { key: "grade_rating", label: "A grades", higherIsBetter: true, what: "share of A grades" },
-  { key: "closure_rating", label: "Closures", higherIsBetter: false, what: "closures per 1,000 inspections" },
-  { key: "critical_rating", label: "Critical violations", higherIsBetter: false, what: "share of inspections with a critical violation" },
-  { key: "pest_rating", label: "Pests found", higherIsBetter: false, what: "share of inspections finding pests" },
-  { key: "rodent_rating", label: "Rat signs at buildings", higherIsBetter: false, what: "share of restaurant buildings with rat signs", none: "Fewer than 20 restaurant buildings had a rodent inspection." },
+  { key: "grade_rating", short: "A grades", label: "A grades", higherIsBetter: true, what: "share of A grades" },
+  { key: "closure_rating", short: "Closures", label: "Closures", higherIsBetter: false, what: "closures per 1,000 inspections" },
+  { key: "critical_rating", short: "Critical", label: "Critical violations", higherIsBetter: false, what: "share of inspections with a critical violation" },
+  { key: "pest_rating", short: "Pests", label: "Pests found", higherIsBetter: false, what: "share of inspections finding pests" },
+  { key: "rodent_rating", short: "Rat signs", label: "Rat signs at buildings", higherIsBetter: false, what: "share of restaurant buildings with rat signs", none: "Fewer than 20 restaurant buildings had a rodent inspection." },
 ];
 export const STEP_TEXT = ["Much better", "Better", "About average", "Worse", "Much worse"];
+export const STEP_SHORT = ["Much better", "Better", "Average", "Worse", "Much worse"];
 const RAW_TEXT = ["Much lower", "Lower", "About average", "Higher", "Much higher"];
 // 0 much better ... 4 much worse, or null
 export const betterWorse = (rating, higherIsBetter) => (rating == null ? null : higherIsBetter ? 4 - Number(rating) : Number(rating));
@@ -100,6 +87,9 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
 .nr-search { position: relative; flex: 1 1 200px; min-width: 150px; }
 .nr-search input { width: 100%; box-sizing: border-box; min-height: 42px; font: inherit; font-size: 15.5px; padding: 6px 12px;
   border: 1px solid ${C.inputBorder}; border-radius: 8px; color: ${C.text}; background: #fff; }
+.nr-search.wide { flex: 1 1 600px; max-width: 760px; }
+.nr-search.big { max-width: 640px; }
+.nr-search.big input { min-height: 50px; font-size: 17px; }
 .nr-search input::placeholder { color: ${C.faint}; }
 .nr-results { position: absolute; z-index: 60; top: 100%; left: 0; right: 0; margin-top: 4px; background: #fff; border: 1px solid ${C.border};
   border-radius: 8px; box-shadow: 0 6px 18px rgba(20,30,45,.15); overflow: hidden; min-width: 320px; }
@@ -122,6 +112,7 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
 .nr-main h1 { margin: 2px 0 4px; font-size: 32px; line-height: 1.15; color: ${C.navy}; }
 .nr-lead { margin: 0; color: ${C.sub}; font-size: 17px; line-height: 1.45; }
 .nr-h2 { margin: 6px 0 -8px; font-size: 22px; font-weight: 700; color: ${C.navy}; scroll-margin-top: 230px; }
+.nr-period-tag { display: inline-block; margin: 0 0 12px; font-size: 13.5px; font-weight: 600; color: ${C.noteText}; background: ${C.noteBg}; border: 1px solid ${C.chromeLine}; border-radius: 6px; padding: 4px 10px; }
 .nr-answer { margin: 0 0 12px; font-size: 15px; color: ${C.text}; line-height: 1.45; }
 .nr-card { background: ${C.card}; border: 1px solid ${C.border}; border-radius: 10px; padding: 18px 20px; min-width: 0; scroll-margin-top: 230px; }
 .nr-card h3 { margin: 0 0 4px; font-size: 19px; font-weight: 700; color: ${C.navy}; }
@@ -156,8 +147,10 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
 .nr-sel-title { font-size: 21px; font-weight: 800; color: ${C.navy}; line-height: 1.2; margin-top: 2px; }
 .nr-sel-sub { font-size: 13px; color: ${C.sub}; line-height: 1.35; }
 .nr-sel-how { display: inline-block; margin-top: 4px; font-size: 12.5px; color: ${C.accent}; }
-.nr-sel-ratings { flex: 1 1 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px 14px; }
-.nr-sel-rating .v { font-size: 14.5px; font-weight: 800; line-height: 1.25; margin-top: 2px; }
+.nr-sel-ratings { flex: 1 1 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px 16px; }
+.nr-sel-ratings .nr-sel-k { font-size: 12.5px; letter-spacing: .03em; color: ${C.text}; }
+.nr-sel-period { grid-column: 1 / -1; font-size: 12.5px; color: ${C.sub}; margin-top: 2px; }
+.nr-sel-rating .v { font-size: 16.5px; font-weight: 800; line-height: 1.25; margin-top: 2px; }
 .nr-sel-near { flex: 0 0 250px; display: grid; gap: 4px; padding-left: 20px; border-left: 1px solid ${C.line}; font-size: 13.5px; line-height: 1.4; }
 .nr-sel-near b { font-weight: 700; }
 .nr-sel-toggle { flex: none; background: none; border: 1px solid ${C.chromeLine}; border-radius: 6px; padding: 3px 10px; font-size: 12.5px; color: ${C.navy}; cursor: pointer; }
@@ -165,8 +158,16 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
 .nr-sel.closed .nr-sel-head { flex: 1 1 auto; }
 .nr-sel.closed .nr-sel-title { display: inline; font-size: 16px; margin-right: 8px; }
 .nr-sel.closed .nr-sel-sub { display: inline; }
-.nr-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-top: 4px; width: 100%; max-width: 110px; }
-.nr-scale span { height: 5px; border-radius: 2px; }
+.nr-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-top: 5px; width: 100%; max-width: 120px; }
+.nr-scale span { height: 7px; border-radius: 2px; }
+/* two cards side by side */
+.nr-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.nr-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.nr-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: ${C.sub}; border-bottom: 1px solid ${C.border}; padding: 6px 8px; }
+.nr-table td { border-bottom: 1px solid ${C.line}; padding: 7px 8px; vertical-align: top; }
+.nr-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.nr-tag { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin: 1px 4px 1px 0; }
+.nr-alert { background: ${C.card}; border: 1px solid ${C.border}; border-left: 6px solid ${C.worseText}; border-radius: 10px; padding: 10px 16px; font-size: 15px; }
 /* map + clickable list */
 .nr-mapwrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
 .nr-mapctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 10px; }
@@ -215,6 +216,7 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
   .nr-sel-ratings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nr-sel-near { flex: 1 1 100%; padding-left: 0; border-left: 0; }
   .nr-mapwrap { grid-template-columns: minmax(0, 1fr); }
+  .nr-two { grid-template-columns: minmax(0, 1fr); }
   .nr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
@@ -231,11 +233,12 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
 // Tabs in the navy header, Title Case. "ready: false" tabs are drawn but not yet clickable (stage 4).
 export const PAGES = [
   { slug: "overview", label: "Overview", ready: true },
-  { slug: "grades", label: "Grades & Scores", ready: false },
-  { slug: "violations", label: "Violations & Pests", ready: false },
-  { slug: "closures", label: "Closures", ready: false },
+  { slug: "grades", label: "Grades & Scores", ready: true },
+  { slug: "violations", label: "Violations & Pests", ready: true },
+  { slug: "closures", label: "Closures", ready: true },
+  { slug: "restaurant", label: "Find a Restaurant", ready: true },
 ];
-export const RESTAURANT_PAGE_READY = false;
+export const RESTAURANT_PAGE_READY = true;
 const KEEP = ["BOROUGH", "ZIP", "CUISINE"];
 
 // Open another page with filters set (malloyyo's own "navigate" message, as Seattle's useGoTo).
@@ -301,8 +304,29 @@ export function usePeriod(info) {
   const recent = years !== "all";
   const filter = !info ? null : recent ? filters.dateRange(from12, newest) : filters.dateRange("2022-01-01", newest);
   const label = !info ? "…" : recent ? `last 12 months, to ${fmtMonth(newest)}` : "since 2022";
-  return { years, setYears, recent, filter, label, newest };
+  // ZIP code ratings and map colors always use inspections since 2022 (DECISIONS.md #19).
+  const ratingFilter = !info ? null : filters.dateRange("2022-01-01", newest);
+  const ratingLabel = !info ? "…" : `since 2022 (Jan 2022 to ${fmtMonth(newest)})`;
+  return { years, setYears, recent, filter, label, newest, ratingFilter, ratingLabel };
 }
+
+// What every page needs first: the data dates, the time window, and the givens for its queries.
+// givens: the filters plus PERIOD (the time switch); ratingGivens: the filters plus PERIOD since 2022,
+// for ZIP code ratings. req(name[, which]) is a useQuery request that waits for the dates, so no
+// number is drawn with the wrong time window.
+export function usePageData(rawGivens) {
+  const datesQ = useQuery({ query: "data_dates" });
+  const dates = firstRow(datesQ);
+  const period = usePeriod(dates);
+  const key = JSON.stringify(rawGivens || {});
+  const givens = useMemo(() => ({ ...rawGivens, PERIOD: period.filter || "" }), [key, period.filter]);
+  const ratingGivens = useMemo(() => ({ ...rawGivens, PERIOD: period.ratingFilter || "" }), [key, period.ratingFilter]);
+  const wait = !period.filter;
+  const req = (name, which) => (wait ? { skip: true } : { query: name, givens: which || givens });
+  return { datesQ, dates, period, givens, ratingGivens, wait, req };
+}
+// A query's rows, or null while waiting or loading (so pages show "…" or a placeholder, never 0).
+export const ready = (q) => (q && !q.loading && q.rows ? q.rows : q && q.rows && q.rows.length ? q.rows : null);
 
 // One select for a given, with options from a suggest query: [{ value, label }].
 function GivenSelect({ name, label, allText, options, className }) {
@@ -322,7 +346,24 @@ function GivenSelect({ name, label, allText, options, className }) {
 
 // The filter bar on every page: Borough, ZIP code, Cuisine, restaurant search, the time window, Clear.
 // The menus narrow each other (zip_suggest follows the borough; cuisine_suggest the borough and ZIP).
-export function FilterBar({ givens, period }) {
+export function FilterBar({ givens, period, restaurantOnly = false }) {
+  if (restaurantOnly) return <RestaurantBar givens={givens} />;
+  return <FullFilterBar givens={givens} period={period} />;
+}
+
+// The restaurant page's bar: the search box, wide, and Clear (back to no restaurant).
+function RestaurantBar({ givens }) {
+  const restG = useGiven("RESTAURANT");
+  const [searchKey, setSearchKey] = useState(0);
+  return (
+    <>
+      <RestaurantSearch key={searchKey} givens={givens} wide />
+      <button className="nr-clear" onClick={() => { restG.set(""); setSearchKey((k) => k + 1); }} aria-disabled={!restG.value}>Clear filters</button>
+    </>
+  );
+}
+
+function FullFilterBar({ givens, period }) {
   const boroG = useGiven("BOROUGH"), zipG = useGiven("ZIP"), cuisineG = useGiven("CUISINE");
   const [pick, setPick] = useUrlState("pick", "");
   const [searchKey, setSearchKey] = useState(0);
@@ -353,7 +394,7 @@ export function FilterBar({ givens, period }) {
 }
 
 // Type part of a name or address; matching restaurants appear below. The city writes both in capitals.
-export function RestaurantSearch({ givens }) {
+export function RestaurantSearch({ givens, wide = false, big = false }) {
   const [text, setText] = useState("");
   const [typed, setTyped] = useState("");
   const [open, setOpen] = useState(false);
@@ -369,9 +410,9 @@ export function RestaurantSearch({ givens }) {
     goTo("restaurant", { RESTAURANT: filters.oneOf(String(r.camis)) }, false);
   };
   return (
-    <div className="nr-search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setOpen(false); setSoon(false); } }}>
-      <div className="nr-flabel">Find a restaurant</div>
-      <input type="search" value={text} placeholder="Name or address" aria-label="Find a restaurant by name or address"
+    <div className={`nr-search${wide ? " wide" : ""}${big ? " big" : ""}`} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setOpen(false); setSoon(false); } }}>
+      {big ? null : <div className="nr-flabel">Find a restaurant</div>}
+      <input type="search" value={text} placeholder={big ? "Type a restaurant name or address, e.g. Joe's Pizza" : "Name or address"} aria-label="Find a restaurant by name or address"
              onChange={(e) => { setText(e.target.value); setOpen(true); setSoon(false); }} onFocus={() => setOpen(true)}
              onKeyDown={(e) => { if (e.key === "Enter" && rows[0]) pick(rows[0]); if (e.key === "Escape") setOpen(false); }} />
       {open && ready ? (

@@ -3,7 +3,7 @@
 A free dashboard of New York City restaurant health inspections: grades, violations, closures and
 rodent inspections, by ZIP code, neighborhood and restaurant.
 
-**Work in progress.** Stages 1 to 3 of 6: the data, its daily refresh, the Malloy model and the Overview page. The full README comes with the
+**Work in progress.** Stages 1 to 4 of 6: the data, its daily refresh, the Malloy model, the Overview, Grades, Violations and Closures pages, and a page for each restaurant. The full README comes with the
 site. Every decision so far is in [DECISIONS.md](DECISIONS.md).
 
 ## Data so far
@@ -44,7 +44,7 @@ malloyyo 0.2.81 installed (`npm install -g @malloydata/malloyyo@0.2.81`):
 ## The pages
 
 The pages are in [datasets/nyc_restaurants/dashboards/](datasets/nyc_restaurants/dashboards/), with the
-shared frame, palettes, map and "Your selection" panel in `shared/` (DECISIONS.md #14-17). To build and
+shared frame, palette, map, charts and "Your selection" panel in `shared/` (DECISIONS.md #14-23). To build and
 view the site locally:
 
 ```bash

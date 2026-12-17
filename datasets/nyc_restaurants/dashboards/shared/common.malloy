@@ -1,0 +1,50 @@
+##! experimental { access_modifiers givens }
+
+// Shared by every page's .malloy: what the filters pick, the data dates, and the queries behind
+// "Your selection". Pages import this file instead of repeating it.
+import "../../restaurant_check.malloy"
+import "../../givens.malloy"
+
+// What the filters pick: restaurants in the borough, ZIP code area and cuisine, inspections in the
+// chosen time. Restaurants with no ZIP code area still count for the city and their borough.
+source: sel_restaurants is restaurants extend {
+  where: borough_name ~ $BOROUGH, zip_area ~ $ZIP, cuisine ~ $CUISINE
+}
+source: sel_inspections is inspections extend {
+  where: restaurant.borough_name ~ $BOROUGH, restaurant.zip_area ~ $ZIP, restaurant.cuisine ~ $CUISINE, inspection_date ~ $PERIOD
+}
+// The same without the time filter, for trends over months. They start in Jan 2024: earlier months
+// are thin, because restaurants that closed for good drop out of the city's file (DECISIONS.md #21).
+source: sel_inspections_trend is inspections extend {
+  where: restaurant.borough_name ~ $BOROUGH, restaurant.zip_area ~ $ZIP, restaurant.cuisine ~ $CUISINE, inspection_date >= @2024-01-01
+}
+source: sel_violations is violations extend {
+  where: restaurant.borough_name ~ $BOROUGH, restaurant.zip_area ~ $ZIP, restaurant.cuisine ~ $CUISINE, inspection_date ~ $PERIOD
+}
+// Rodent results belong to the building lot, not one restaurant: no Cuisine filter here.
+source: sel_rodents is rodent_inspections extend {
+  where: building_lot.borough ~ $BOROUGH, building_lot.zip_area ~ $ZIP, inspection_date ~ $PERIOD
+}
+
+// ── Dates on the page ────────────────────────────────────────────────────────────────────────
+query: data_dates is build_info -> {
+  select: built_on, city_file_date, newest_inspection, last_12_months_from, newest_rodent_inspection, rodents_from
+}
+
+// ── "Your selection" (the page passes PERIOD = since 2022: DECISIONS.md #19) ───────────────────
+query: panel_zips is zip_stats -> {
+  select: zip_area, borough, neighborhoods, grade_rating, closure_rating, critical_rating, pest_rating, rodent_rating
+}
+// Nearby: restaurants in each ZIP code area (all cuisines), closed now, the three most common cuisines.
+query: panel_nearby is restaurants -> {
+  where: zip_area is not null
+  group_by: zip_area
+  aggregate: restaurant_count, closed_now_count
+  nest: top_cuisines is {
+    where: cuisine is not null
+    group_by: cuisine
+    aggregate: restaurant_count
+    order_by: restaurant_count desc
+    limit: 3
+  }
+}

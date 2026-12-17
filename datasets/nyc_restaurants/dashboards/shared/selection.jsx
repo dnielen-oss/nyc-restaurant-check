@@ -7,16 +7,16 @@
 // Queries panel_zips and panel_nearby must be in each page's .malloy (DECISIONS.md #17).
 import React, { useState } from "react";
 import { useQuery } from "@malloyyo/dashboard";
-import { C, RATINGS, STEP_TEXT, betterWorse, stepTextColor, ratingHover, fmt, pickedZip, picked, plural, rowsOf } from "./ui.jsx";
+import { C, RATINGS, STEP_TEXT, STEP_SHORT, betterWorse, stepTextColor, ratingHover, fmt, pickedZip, picked, plural, rowsOf } from "./ui.jsx";
 import { usePick } from "./ranked.jsx";
 
 function Rating({ r, row, loading }) {
   const rating = row ? row[r.key] : null;
   const s = betterWorse(rating, r.higherIsBetter);
   return (
-    <div className="nr-sel-rating" title={loading ? "" : ratingHover(r, rating)}>
-      <div className="nr-sel-k">{r.label}</div>
-      <div className="v" style={{ color: loading ? C.sub : stepTextColor(s) }}>{loading ? "…" : s == null ? "Not enough data" : STEP_TEXT[s]}</div>
+    <div className="nr-sel-rating" title={loading ? "" : `${r.label}: ${s == null ? "" : `${STEP_TEXT[s]} than most of NYC. `}${ratingHover(r, rating)}`}>
+      <div className="nr-sel-k">{r.short}</div>
+      <div className="v" style={{ color: loading ? C.sub : stepTextColor(s) }}>{loading ? "…" : s == null ? "Not enough data" : STEP_SHORT[s]}</div>
       {loading || s == null ? null : (
         <div className="nr-scale" aria-hidden="true">
           {C.steps.map((c, i) => <span key={i} style={{ background: i === s ? c : C.line }} />)}
@@ -26,12 +26,12 @@ function Rating({ r, row, loading }) {
   );
 }
 
-export function SelectionPanel({ givens, periodLabel }) {
+export function SelectionPanel({ givens, ratingLabel, fallbackZip = null }) {
   const [open, setOpen] = useState(true);
   const [pick] = usePick();
   const zipsQ = useQuery({ query: "panel_zips", givens });
   const nearQ = useQuery({ query: "panel_nearby", givens });
-  const zip = pick || pickedZip(givens);
+  const zip = pick || pickedZip(givens) || fallbackZip;
   const boro = picked(givens && givens.BOROUGH);
   const cuisine = picked(givens && givens.CUISINE);
 
@@ -60,8 +60,9 @@ export function SelectionPanel({ givens, periodLabel }) {
         </div>
         {open ? (
           <>
-            <div className="nr-sel-ratings" aria-label={`Compared with other NYC ZIP codes, ${periodLabel}${cuisine ? `, ${cuisine}` : ""}`}>
+            <div className="nr-sel-ratings" aria-label="Compared with other NYC ZIP codes">
               {RATINGS.map((r) => <Rating key={r.key} r={r} row={row} loading={loading} />)}
+              <div className="nr-sel-period">Compared with other NYC ZIP codes, {ratingLabel}{cuisine ? `, ${cuisine} only` : ""}.</div>
             </div>
             <div className="nr-sel-near" aria-label="Nearby">
               <div className="nr-sel-k">Nearby</div>

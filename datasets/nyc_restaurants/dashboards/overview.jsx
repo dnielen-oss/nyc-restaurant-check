@@ -15,7 +15,7 @@ import { SelectionPanel } from "./shared/selection.jsx";
 // "inspection" for one visit, "critical violation" as the city names it, "rat signs" for
 // active rat signs found by a rodent inspection at the building.
 
-const MAP_W = 820, MAP_H = 640;
+const MAP_H = 760; // taller than wide: the five boroughs fill it
 
 // What colors the map. value: the zip_stats field; show: how a value reads; unit: after the value.
 const MEASURES = [
@@ -109,6 +109,7 @@ function ZipMap({ zips, boro, zipFilter, cuisine, period }) {
       <p className="nr-answer">
         {loading || !best ? "…" : <>{m.best}: <b style={{ color: C.betterText }}>{name(best.top)}</b>. {m.worst}: <b style={{ color: C.worseText }}>{name(best.bottom)}</b>.</>}
       </p>
+      <p className="nr-period-tag">Rated on inspections {period}. The cards above use the time you picked.</p>
       <div className="nr-mapctl">
         <span className="nr-flabel">Color the map by</span>
         <Switch small label="Color the map by" value={m.id} onChange={(v) => { setMeasureId(v); setFocus(null); }}
@@ -117,10 +118,10 @@ function ZipMap({ zips, boro, zipFilter, cuisine, period }) {
       <div className="nr-mapwrap">
         <div>
           {loading ? <div style={{ height: MAP_H, borderRadius: 8, background: C.chrome, display: "flex", alignItems: "center", justifyContent: "center", color: C.sub }}>Loading the map…</div>
-            : <StepMap rows={rows} hover={hover} pick={shownPick} focus={focus} onPick={setPick} height={MAP_H} width={MAP_W}
+            : <StepMap rows={rows} hover={hover} pick={shownPick} focus={focus} onPick={setPick} height={MAP_H}
                        ariaLabel={`Map of NYC ZIP codes colored by ${m.label.toLowerCase()}`} />}
           <StepLegend ranges={ranges} fmtV={fmtV} higherIsBetter={r.higherIsBetter} />
-          <p className="nr-note">{m.what} {cuisine && m.id !== "rodent" ? `${cuisine} restaurants only. ` : ""}{m.id === "rodent" ? "All cuisines. " : ""}{period === "…" ? "" : `Time: ${period}.`}</p>
+          <p className="nr-note">{m.what} {cuisine && m.id !== "rodent" ? `${cuisine} restaurants only. ` : ""}{m.id === "rodent" ? "All cuisines. " : ""}{period === "…" ? "" : `Rated on inspections ${period}.`}</p>
         </div>
         <div>
           <div className="nr-mapctl" style={{ justifyContent: "space-between" }}>
@@ -198,7 +199,9 @@ export default function Dashboard({ givens: rawGivens }) {
   const cityQ = useQuery(q("city_grades"));
   const cityInspQ = useQuery(q("city_inspections"));
   const cityRatsQ = useQuery(q("city_rodents"));
-  const zipsQ = useQuery(q("map_zips"));
+  // The map and "Your selection" rate ZIP codes on inspections since 2022 (DECISIONS.md #19).
+  const ratingGivens = useMemo(() => ({ ...rawGivens, PERIOD: period.ratingFilter || "" }), [JSON.stringify(rawGivens), period.ratingFilter]);
+  const zipsQ = useQuery(wait ? { skip: true } : { query: "map_zips", givens: ratingGivens });
   const val = (qq) => (wait ? null : firstRow(qq));
 
   const boro = picked(rawGivens.BOROUGH), zip = pickedZip(rawGivens), cuisine = picked(rawGivens.CUISINE);
@@ -212,7 +215,7 @@ export default function Dashboard({ givens: rawGivens }) {
 
   return (
     <PageShell current="overview" filtersBar={<FilterBar givens={rawGivens} period={period} />}
-               panel={<SelectionPanel givens={givens} periodLabel={period.label} />}>
+               panel={<SelectionPanel givens={ratingGivens} ratingLabel={period.ratingLabel} />}>
       <header>
         <h1>How clean are NYC's restaurants?</h1>
         <p className="nr-lead">See inspection grades, closures and rat signs before you eat out.</p>
@@ -232,7 +235,7 @@ export default function Dashboard({ givens: rawGivens }) {
       <p className="nr-answer" style={{ margin: 0 }}>{grades ? `${answer} Time: ${period.label}.` : "…"}</p>
       <AtAGlance where={where} period={period.label} grades={grades} insp={val(inspQ)} rats={val(ratsQ)}
                  city={val(cityQ)} cityInsp={val(cityInspQ)} cityRats={val(cityRatsQ)} scoped={scoped} cuisine={cuisine} />
-      <ZipMap zips={wait ? null : rowsOf(zipsQ)} boro={boro} zipFilter={zip} cuisine={cuisine} period={period.label} />
+      <ZipMap zips={wait ? null : rowsOf(zipsQ)} boro={boro} zipFilter={zip} cuisine={cuisine} period={period.ratingLabel} />
       <About dates={dates} />
     </PageShell>
   );
