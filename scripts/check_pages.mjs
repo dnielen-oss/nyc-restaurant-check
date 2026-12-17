@@ -76,7 +76,7 @@ const CHECK = `(() => {
 let failed = 0;
 try {
   let target;
-  for (let k = 0; k < 50 && !target; k++) {
+  for (let k = 0; k < 150 && !target; k++) { // up to 45 s: a cold runner can start Chrome slowly
     await sleep(300);
     try { target = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((t) => t.type === "page"); } catch {}
   }
