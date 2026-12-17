@@ -136,3 +136,110 @@ in New York) and from the **Run workflow** button.
 
 **Why daily.** The city updates the restaurant file every day. The earlier dashboard refreshed twice a
 month and broke silently when the download link changed (#3).
+
+## 9. One model in three layers; the pages only display
+
+**Decision.** Every number is defined once, in the Malloy model (`datasets/nyc_restaurants/`). The
+pages will only display it.
+
+| Layer | Sources | What they are |
+|---|---|---|
+| Base: one per data file | `build_info`, `zip_areas`, `restaurants`, `violations`, `rodent_inspections` | the data as it comes, with readable names; raw columns `internal` |
+| Derived: defined in Malloy | `closure_events`, `inspections`, `restaurant_status`, `buildings` | one row per inspection, per restaurant and per building lot, with the city's rules |
+| Follow the filters | `zip_stats` (in `givens.malloy`) | ZIP code area numbers and ratings, with the Cuisine and Inspection date filters |
+
+- **Filters** (`givens.malloy`): Borough, ZIP code, Cuisine, Current grade, Inspection date, a
+  restaurant (set by clicking one) and the restaurant search box.
+- **Access:** `index.malloy` exports only the sources above and the filters. Helper stages
+  (`rows_base`, `current_grade`, `latest_score`, `closure_summary`, `zip_inspection_stats`,
+  `zip_rodent_stats`) and the `*_table` sources are not exported.
+- **Descriptions:** every public field has a `#"` description.
+- **`#(agent)` rules** tell AI tools how to use the data:
+  - a lower score is better (0–13 is an A, 14–27 a B, 28 or more a C);
+  - "Grade pending" is not a C, and grade shares leave it out;
+  - violations are what the inspector found, not complaints from the public;
+  - rodent results are per building lot: say "at this building", never that a restaurant had rats;
+  - count rodent inspections that found active rat signs, not all inspections;
+  - restaurants without a ZIP code area still count for New York City and their borough;
+  - count closures with the closure rule, never by counting closed rows;
+  - the city's file holds almost no inspections before 2022;
+  - ratings compare ZIP code areas, not restaurants; a high A-grade rating is good, the others bad;
+  - group violations by their short name, not their code (the city reused codes).
+
+## 10. The closure rule lives in the model
+
+**Decision.** The rule for when a closure starts moved from the earlier dashboard's SQL build into
+the model (`closure_events`).
+
+**The rule.** A closure lasts from "Establishment Closed" until "re-opened". While it lasts, each
+failed reopening inspection is recorded again as "re-closed" (or "Closed" again), and one visit can
+appear twice (a cycle inspection plus an administrative one). So an inspection *starts* a closure only
+if it closes the restaurant and its previous closed, re-closed or re-opened event was a re-opening (or
+there was none). On the same day, closures come before re-openings, and the visit with the most rows
+first.
+
+**Written in Malloy** with a window function: `lag()` over each restaurant's events in that order.
+The same events give "closed now": a restaurant whose newest event is a closure (150 restaurants).
+
+**Checked.**
+- Gyro Express (CAMIS 50098804): 7 closed or re-closed rows, 2 closures (Jan 2024 and Apr 2026), as
+  checked by hand for the earlier dashboard.
+- The earlier SQL rule, run on the same data, gives the same 1,368 closures at 1,289 restaurants,
+  closure by closure.
+
+## 11. Rodent results: active rat signs at the building
+
+**Decision.**
+- **An inspection** is an Initial or Compliance rodent inspection (75,317 since 2022). Bait, monitoring,
+  stoppage and cleanup visits are treatments, not inspections.
+- **A problem** is an inspection that found **active rat signs** ("Failed for Rat Activity", alone or
+  with another reason): 23,308. An inspection by itself is not a problem: most are routine and pass
+  (47,250).
+- **"Failed for another reason"** (4,759: conditions such as garbage, with no active signs) is its own
+  group, not counted as rat signs.
+- **Per building, never per restaurant.** Every rodent number is about the building lot: "active rat
+  signs at this building". A lot can hold several businesses and homes (#6), so the site never says a
+  restaurant had rats. A restaurant whose lot holds other restaurants is marked (`shares_building`).
+- **Main numbers:** buildings with active rat signs in the last 12 months (1,737 of 21,053 restaurant
+  buildings; 2,978 restaurants are in one), and passed vs. active signs where a page compares them.
+
+## 12. Current grade, the last 12 months, and ZIP code ratings
+
+**Current grade.** A restaurant's current grade is the grade with the newest grade date, as on the
+card in its window: A, B, C, Grade pending, Not yet graded, or "No grade yet". **Grade pending is not
+a C**: the restaurant can contest its score, or waits for a re-inspection. Grade shares are A among A,
+B and C only. Now: 21,552 A, 1,747 B, 519 C and 1,375 pending; 90.5% of graded restaurants have an A.
+
+**Last 12 months** count back from the newest inspection in the data (not from today), so the window
+doesn't empty out if the city's file is late.
+
+**ZIP code ratings** (`zip_stats`). As in Seattle Rent Check, ZIP code areas with enough data are
+ranked and split into **five equal groups**: much lower, lower, about average, higher, much higher than
+the other rated areas.
+- **Five ratings, never added together:** A grades (higher is better), closures per 1,000 inspections,
+  inspections with a critical violation, inspections finding pests, and restaurant buildings with
+  active rat signs (higher is worse).
+- **Enough data:** 100 or more inspections and 20 or more graded ones (157 of 177 areas with no
+  filters); for rodents, 20 or more inspected restaurant buildings.
+- **Filters:** the ratings follow the Cuisine and Inspection date filters, so "pizza places in the
+  last 12 months" compares ZIP code areas on pizza places only. They ignore the Borough and ZIP code
+  filters, which would leave nothing to compare. Rodent numbers ignore the Cuisine filter: they belong
+  to the building, not one restaurant.
+- **Ties** share a rank, so the groups can be a little uneven (33, 30, 32, 31, 31 for A grades).
+
+## 13. Checking the model against DuckDB
+
+`scripts/check_model.py` runs queries through the model's export surface (`index.malloy`, with the
+Malloy that ships with malloyyo, via `scripts/run_malloy.mjs`) and the same numbers in plain SQL
+written separately from the city's rules, then compares them. On 2026-12-17 all 13 checks matched:
+
+- inspections, closures, grade shares, scores, critical and pest rates (all, by borough, by year, the
+  last 12 months);
+- closures for each of 1,289 restaurants, and the 150 closed now;
+- violations, critical violations and pest findings;
+- the current grade of all 27,340 inspected restaurants and the latest score of 27,334;
+- rodent inspections, active rat signs, passed, and buildings with active signs (all and last 12 months);
+- every ZIP code area's numbers and its five ratings (177 areas).
+
+Not checked here: how the ratings change when the Cuisine or date filter is set. That is checked
+on the pages (stage 3 and 4).

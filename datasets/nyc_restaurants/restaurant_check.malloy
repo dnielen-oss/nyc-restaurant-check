@@ -1,0 +1,660 @@
+##! experimental { access_modifiers }
+
+// NYC Restaurant Check: New York City restaurant inspections (grades, scores, violations, closures)
+// and rodent inspections at the restaurants' buildings.
+//
+// HOW THE MODEL IS ORGANIZED (DECISIONS.md #9)
+//   Base sources, one per Parquet file (storage.malloy), each with a #" description and the raw
+//   columns kept internal:
+//     build_info · zip_areas · restaurants · violations (the city's rows) · rodent_inspections
+//   Derived sources, defined here in Malloy from the base sources (no Parquet file of their own):
+//     closure_events    the rule for when a closure starts (DECISIONS.md #10)
+//     inspections       one row per inspection: score, grade, closure, violation counts
+//     restaurant_status one row per restaurant: current grade, latest score, closures, closed now
+//     buildings         one row per building lot: its restaurants and its rodent inspections
+//   Filter-dependent sources (they follow the page filters) are in givens.malloy:
+//     zip_stats (ZIP code numbers and the five-step ratings)
+//
+// WHAT THE DATA BUILD (scripts/build_data.py) STILL DOES, because it needs maps or outside files:
+//   cleaning; placing restaurants in a ZIP code area and a neighborhood (point in polygon); naming
+//   each ZIP code area's neighborhoods (area overlap); keeping rodent inspections at restaurant lots.
+// Everything else (grades, closures, rates, shares, ratings) is defined in this model.
+import "storage.malloy"
+
+// ── build_info: one row, the dates of this build ───────────────────────────────────────────
+#" Dates of this data build: when it was built, the city file's date and the date ranges it covers.
+source: build_info is build_info_table include {
+  public:
+    #" Date the data files were built.
+    built_on
+    #" Date of the city's restaurant inspection file (its record_date).
+    city_file_date
+    #" Newest restaurant inspection in the data. "Last 12 months" counts back from this date.
+    newest_inspection
+    #" First rodent inspection kept (rodent inspections start in 2022).
+    rodents_from
+    #" Newest rodent inspection in the data.
+    newest_rodent_inspection
+} extend {
+  public dimension:
+    #" First day of the last 12 months: the day after the same date a year before newest_inspection.
+    last_12_months_from is newest_inspection - 12 months + 1 day
+}
+
+// ── zip_areas ──────────────────────────────────────────────────────────────────────────────
+#" New York City's ZIP code areas (the city's Modified ZIP Code Tabulation Areas, MODZCTA): borough, main neighborhoods, residents and outline.
+#(agent) A ZIP code area can hold several small ZIP codes (zip_codes): area 10001 also holds 10118. Restaurants are placed by their own ZIP code, or by their map point when that ZIP code isn't an area.
+#(agent) neighborhoods names the city's 2020 neighborhood areas covering at least 15% of the ZIP code area (at most 3, largest first). It is a label, not the exact area.
+source: zip_areas is zip_areas_table include {
+  public:
+    #" ZIP code area, named by its main 5-digit ZIP code (MODZCTA).
+    zip_area
+    #" The ZIP codes the area holds, e.g. '10001, 10118'.
+    zip_codes
+    #" Borough covering most of the area.
+    borough
+    #" Main neighborhoods: up to 3 of the city's 2020 neighborhood areas covering at least 15% of it, largest first.
+    neighborhoods
+    #" Residents (the city's population estimate for the area).
+    residents
+    #" Land area in square kilometers.
+    area_km2
+    #" Outline as GeoJSON text (simplified to about 10 m), for maps.
+    shape_geojson
+} extend {
+  primary_key: zip_area
+}
+
+// ── violations: the city's rows ────────────────────────────────────────────────────────────
+// The city's file has ONE ROW PER VIOLATION cited at an inspection (or one row for an inspection
+// with no violation). An inspection's score, grade and action repeat on each of its rows. So this
+// source counts violations; scores, grades and closures come from inspections (one row each).
+// rows_base is a helper (not exported): violations below is the exported version, raw columns internal.
+source: rows_base is inspection_rows_table extend {
+  dimension:
+    #" One inspection: restaurant + date + inspection type. Several violation rows share it.
+    inspection_key is concat(camis, '|', inspection_date::string, '|', coalesce(inspection_type, ''))
+    #" Closure events, for the closure rule: 'closed' (closed or re-closed) or 'reopened'.
+    closure_event is
+      pick 'closed' when action ~ 'Establishment Closed%' or action ~ 'Establishment re-closed%'
+      pick 'reopened' when action ~ 'Establishment re-opened%'
+      else null
+    #" The grade letter as given ('A', 'B', 'C', 'Z', 'P', 'N').
+    grade_code is grade
+    #" The score as given.
+    score_value is score
+    #" The grade date as given.
+    grade_date_value is grade_date
+
+    #" Calendar year of the inspection.
+    inspection_year is year(inspection_date)
+    #" Month of the inspection (first day of the month).
+    inspection_month is inspection_date.month
+    #" Inspection program: 'Cycle inspection' is the regular graded program; others include pre-permit, administrative and smoke-free air act inspections.
+    program is
+      pick 'Cycle inspection' when inspection_type ~ 'Cycle Inspection%'
+      pick 'Pre-permit (operational)' when inspection_type ~ 'Pre-permit (Operational)%'
+      pick 'Pre-permit (non-operational)' when inspection_type ~ 'Pre-permit (Non-operational)%'
+      pick 'Administrative' when inspection_type ~ 'Administrative Miscellaneous%'
+      pick 'Smoke-free air act' when inspection_type ~ 'Smoke-Free Air Act%'
+      pick 'Calorie posting' when inspection_type ~ 'Calorie Posting%'
+      pick 'Trans fat' when inspection_type ~ 'Trans Fat%'
+      pick 'Sodium warning' when inspection_type ~ 'Sodium Warning%'
+      pick 'Inter-agency task force' when inspection_type ~ 'Inter-Agency Task Force%'
+      else 'Other'
+    #" Stage of the inspection: Initial, Re-inspection, Reopening (after a closure) or Compliance.
+    inspection_stage is
+      pick 'Initial' when inspection_type ~ '%/ Initial Inspection'
+      pick 'Re-inspection' when inspection_type ~ '%/ Re-inspection'
+      pick 'Reopening' when inspection_type ~ '%/ Reopening Inspection'
+      pick 'Compliance' when inspection_type ~ '%Compliance Inspection'
+      else 'Other'
+    #" What happened at the inspection: Violations cited, No violations, Closed, Re-closed or Re-opened.
+    result is
+      pick 'Violations cited' when action ~ 'Violations were cited%'
+      pick 'No violations' when action ~ 'No violations%'
+      pick 'Closed' when action ~ 'Establishment Closed%'
+      pick 'Re-closed' when action ~ 'Establishment re-closed%'
+      pick 'Re-opened' when action ~ 'Establishment re-opened%'
+      else 'Other'
+    #" Letter grade given at this inspection: A, B, C, 'Grade pending' (Z, or P after a reopening), 'Not yet graded' (N), or 'No grade' (most inspections). Grade pending is NOT a C.
+    grade_name is
+      pick 'A' when grade = 'A'
+      pick 'B' when grade = 'B'
+      pick 'C' when grade = 'C'
+      pick 'Grade pending' when grade = 'Z' or grade = 'P'
+      pick 'Not yet graded' when grade = 'N'
+      else 'No grade'
+    #" Critical (most likely to make people sick), Not critical, or No violation (an inspection with none).
+    severity is
+      pick 'Critical' when critical_flag = 'Critical'
+      pick 'Not critical' when critical_flag = 'Not Critical'
+      else 'No violation'
+    #" True when the row is a violation (not an inspection with no violations).
+    has_violation is violation_description is not null
+    #" Short name of the violation: the first sentence of its description. Codes were reused over time, so group by this, not by code.
+    violation is regexp_extract(violation_description, r'^[^.;]*')
+    #" The city's full description of the violation.
+    violation_detail is violation_description
+    #" The city's violation code, e.g. 04L. Codes were reused over time: group by violation instead.
+    violation_code_value is violation_code
+    #" Kind of violation: Pests, Food temperature, Staff hygiene, Cleaning & sanitizing, Food handling & sources, Plumbing & facilities, Signs & paperwork, or Other. Null for rows without a violation.
+    violation_group is
+      pick 'Pests' when lower(violation_description) ~ r'mice|rats|roach|flies|vermin|harborage|conducive to rodents|pesticide|pest management'
+      pick 'Food temperature' when lower(violation_description) ~ r'°f|º f|ºf|temperature|thermometer|thermocouple|hot holding|cold storage|cold holding|cooled|thawing'
+      pick 'Staff hygiene' when lower(violation_description) ~ r'personal cleanliness|food protection certificate (\(fpc\) )?not held|bare hand|tobacco'
+      pick 'Cleaning & sanitizing' when lower(violation_description) ~ r'sanitiz|washed|wiping cloth|dishwashing'
+      pick 'Food handling & sources' when lower(violation_description) ~ r'contaminat|adulterated|not protected|unapproved|unknown source|canned|misbranded|shellfish|haccp|refillable|cooked to'
+      pick 'Plumbing & facilities' when lower(violation_description) ~ r'back-flow|siphonage|plumbing|sewage|toilet|hand washing facility|ventilation|lighting|surface|construct|garbage|single service|equipment'
+      pick 'Signs & paperwork' when lower(violation_description) ~ r'sign|poster|post|label|notice|straw|calori|nutrition|letter grade|allergen|not available for inspection'
+      pick 'Other' when violation_description is not null
+      else null
+    #" True when the inspector found mice, rats, roaches or flies themselves (evidence or live ones), not only conditions that attract them.
+    is_pest_finding is lower(violation_description) ~ r'evidence of (mice|rats|roaches|flying insects)|live (mice|rats|roaches)|filth flies'
+    #" Which pest a pest finding is about: Mice, Rats, Roaches or Flies. Null for other violations.
+    pest_type is
+      pick 'Mice' when lower(violation_description) ~ r'evidence of mice|live mice'
+      pick 'Rats' when lower(violation_description) ~ r'evidence of rats|live rats'
+      pick 'Roaches' when lower(violation_description) ~ r'evidence of roaches|live roaches'
+      pick 'Flies' when lower(violation_description) ~ r'filth flies|flying insects'
+      else null
+}
+
+// ── closure_events (derived): the closure rule ─────────────────────────────────────────────
+// A closure lasts from "Establishment Closed" until "re-opened". While it lasts, each failed reopening
+// inspection is recorded again as "re-closed" (or sometimes "Closed" again), and one visit can appear
+// twice (a cycle inspection plus an administrative one, both "Closed"). Counting those would count
+// one closure several times. So an inspection STARTS a closure only if it closes the restaurant and
+// the restaurant's previous closed/re-closed/re-opened event was a re-opening (or there was none).
+// Same day: closures before re-openings; the visit with the most rows (the real visit, not the
+// paperwork record) first. Checked on CAMIS 50098804: 7 closure rows, 2 closures (DECISIONS.md #10).
+source: closure_events_base is rows_base -> {
+  where: closure_event is not null
+  group_by:
+    inspection_key, camis, inspection_date, inspection_type, closure_event
+    is_reopening is closure_event = 'reopened'
+  aggregate: row_count is count()
+} -> {
+  group_by: inspection_key, camis, inspection_date, inspection_type, closure_event, is_reopening, row_count
+  calculate:
+    previous_event is lag(closure_event) {
+      partition_by: camis
+      order_by: inspection_date asc, is_reopening asc, row_count desc, inspection_type asc
+    }
+    newest_first is row_number() {
+      partition_by: camis
+      order_by: inspection_date desc, is_reopening desc, row_count asc, inspection_type desc
+    }
+} -> {
+  select: inspection_key, camis, inspection_date, closure_event, previous_event
+    starts_closure is closure_event = 'closed' and (previous_event is null or previous_event = 'reopened')
+    is_newest_event is newest_first = 1
+}
+#" Every closed, re-closed and re-opened inspection, with the rule for whether it STARTED a closure. Defined in the model from the city's rows.
+#(agent) Count closures with starts_closure (or inspections.closure_count), never by counting closed or re-closed rows: one closure can have several of them.
+source: closure_events is closure_events_base include {
+  public:
+    #" Restaurant ID.
+    camis
+    #" Date of the event.
+    inspection_date
+    #" 'closed' (the city closed it, or kept it closed at a failed reopening inspection) or 'reopened'.
+    closure_event
+    #" True when this inspection started a closure: the restaurant was open before. Count these.
+    starts_closure
+    #" True for the restaurant's newest closed/re-opened event. If it is 'closed', the restaurant was still closed at its newest inspection.
+    is_newest_event
+    #" Key of the inspection (restaurant | date | inspection type), to join with inspections.
+    inspection_key
+  internal: previous_event
+} extend {
+  primary_key: inspection_key
+}
+
+// ── inspections (derived): one row per inspection ──────────────────────────────────────────
+source: inspections_base is rows_base -> {
+  group_by:
+    inspection_key, camis, inspection_date, inspection_year, inspection_month,
+    program, inspection_stage, result, grade_name
+    inspection_score is score_value
+    grade_date is grade_date_value
+  aggregate:
+    violations_cited is count() { where: has_violation }
+    critical_violations is count() { where: severity = 'Critical' }
+    pest_findings is count() { where: is_pest_finding }
+}
+
+// ── restaurant_status (derived): one row per restaurant ────────────────────────────────────
+// Current grade: the grade with the newest grade date (what the grade card in the window shows).
+source: current_grade_base is inspections_base -> {
+  where: grade_name != 'No grade'
+  group_by: camis, grade_name, grade_date, inspection_date
+  calculate: newest_first is row_number() {
+    partition_by: camis
+    order_by: grade_date desc, inspection_date desc, grade_name asc
+  }
+} -> {
+  where: newest_first = 1
+  select: camis, current_grade is grade_name, current_grade_date is grade_date
+}
+source: current_grade is current_grade_base extend { primary_key: camis }
+
+// Latest score: the score at the newest inspection that had one.
+source: latest_score_base is inspections_base -> {
+  where: inspection_score is not null
+  group_by: camis, inspection_date, inspection_score
+  calculate: newest_first is row_number() {
+    partition_by: camis
+    order_by: inspection_date desc, inspection_score desc
+  }
+} -> {
+  where: newest_first = 1
+  select: camis, latest_score is inspection_score, latest_score_date is inspection_date
+}
+source: latest_score is latest_score_base extend { primary_key: camis }
+
+source: closure_summary_base is closure_events -> {
+  group_by: camis
+  aggregate:
+    closures is count() { where: starts_closure }
+    last_closed is max(inspection_date) { where: starts_closure }
+    closed_at_newest_inspection is count() { where: is_newest_event and closure_event = 'closed' } > 0
+}
+source: closure_summary is closure_summary_base extend { primary_key: camis }
+
+source: restaurant_status_base is inspections_base -> {
+  group_by: camis
+  aggregate:
+    first_inspection is min(inspection_date)
+    newest_inspection is max(inspection_date)
+    inspections is count()
+} extend {
+  primary_key: camis
+  join_one: g is current_grade with camis
+  join_one: s is latest_score with camis
+  join_one: c is closure_summary with camis
+} -> {
+  group_by:
+    camis, first_inspection, newest_inspection, inspections
+    current_grade is coalesce(g.current_grade, 'No grade yet')
+    current_grade_date is g.current_grade_date
+    latest_score is s.latest_score
+    latest_score_date is s.latest_score_date
+    closures is coalesce(c.closures, 0)
+    last_closed is c.last_closed
+    is_closed_now is pick true when c.closed_at_newest_inspection else false
+}
+#" One row per inspected restaurant: its current grade, latest score, number of closures and whether it was closed at its newest inspection. Defined in the model.
+#(agent) current_grade is the grade with the newest grade date, as on the grade card. 'Grade pending' is NOT a C: the restaurant can still contest its score or is waiting for a re-inspection.
+source: restaurant_status is restaurant_status_base include {
+  public:
+    #" Restaurant ID.
+    camis
+    #" Date of its first inspection in the data.
+    first_inspection
+    #" Date of its newest inspection.
+    newest_inspection
+    #" Number of inspections in the data.
+    inspections
+    #" Current letter grade (the grade with the newest grade date): A, B, C, Grade pending, Not yet graded, or 'No grade yet' (never graded in the data). Grade pending is NOT a C.
+    current_grade
+    #" Date of the current grade.
+    current_grade_date
+    #" Score at its newest inspection that had a score. LOWER IS BETTER: 0-13 is an A, 14-27 a B, 28 or more a C.
+    latest_score
+    #" Date of latest_score.
+    latest_score_date
+    #" Times the Health Department closed it (a closure with several failed reopening inspections counts once).
+    closures
+    #" Date its last closure started.
+    last_closed
+    #" True when it was closed at its newest closed/re-opened event, so it hadn't re-opened by the newest data.
+    is_closed_now
+} extend {
+  primary_key: camis
+}
+
+// ── buildings (derived): one row per building lot (BBL) with restaurants ────────────────────
+// Rodent inspections are recorded per building lot, not per restaurant (DECISIONS.md #11). An
+// "inspection" here is an Initial or Compliance inspection; it found ACTIVE RAT SIGNS when it failed
+// for rat activity. Bait, stoppage, monitoring and cleanup visits are treatments, not inspections.
+source: rodent_rows is rodent_inspections_table include {
+  public:
+    #" Building lot (BBL): the city's ID for a piece of land. A lot can hold several businesses and homes.
+    bbl
+    #" Date of the rodent inspection or treatment.
+    inspection_date
+    #" Initial (a first look), Compliance (a follow-up after a failed one), Treatments, Stoppage or Clean Ups.
+    inspection_type
+    #" The city's result, e.g. Passed, Failed for Rat Activity, Bait applied.
+    result
+  internal: job_id
+} extend {
+  public dimension:
+    #" True for an inspection (Initial or Compliance), not a treatment or cleanup visit.
+    is_inspection is inspection_type = 'Initial' | 'Compliance'
+    #" Active rat signs (failed for rat activity, alone or with another reason), Passed, Failed for another reason (conditions such as garbage or harborage, no active signs), or Treatment or cleanup (bait, monitoring, stoppage, cleanup).
+    result_group is
+      pick 'Active rat signs' when result ~ '%Rat Activity%'
+      pick 'Passed' when result = 'Passed'
+      pick 'Failed for another reason' when result = 'Failed for Other Reason'
+      else 'Treatment or cleanup'
+    #" True when the inspection found active rat signs at the building lot.
+    has_active_signs is result ~ '%Rat Activity%'
+    #" Calendar year.
+    rodent_year is year(inspection_date)
+}
+
+source: buildings_base is restaurants_table -> {
+  where: bbl is not null
+  group_by: bbl
+  aggregate:
+    restaurant_count is count()
+    zip_area is max(zip_area)
+    borough is max(borough)
+} extend {
+  primary_key: bbl
+  join_one: info is build_info on true
+  join_many: rodent is rodent_rows on rodent.bbl = bbl
+} -> {
+  group_by: bbl, restaurant_count, zip_area, borough
+  aggregate:
+    rodent_inspections is rodent.count() { where: rodent.is_inspection }
+    with_active_signs is rodent.count() { where: rodent.has_active_signs }
+    passed is rodent.count() { where: rodent.result_group = 'Passed' }
+    rodent_inspections_12m is rodent.count() { where: rodent.is_inspection and rodent.inspection_date >= info.last_12_months_from }
+    with_active_signs_12m is rodent.count() { where: rodent.has_active_signs and rodent.inspection_date >= info.last_12_months_from }
+    last_rodent_inspection is max(rodent.inspection_date) { where: rodent.is_inspection }
+    last_active_signs is max(rodent.inspection_date) { where: rodent.has_active_signs }
+}
+#" One row per building lot (BBL) that holds a restaurant: how many restaurants are there, and its rodent inspections since 2022. Defined in the model.
+#(agent) Rodent results are per BUILDING LOT, not per restaurant: a lot can hold several businesses and homes. Say "active rat signs at this building", never that the restaurant had rats.
+#(agent) An inspection is not a problem by itself (many are routine). Base rodent numbers on inspections that found active rat signs (has_active_signs), shown next to the number that passed where useful.
+source: buildings is buildings_base include {
+  public:
+    #" Building lot (BBL).
+    bbl
+    #" Restaurants on the lot. More than 1 means the rodent results are shared.
+    restaurant_count
+    #" ZIP code area of the lot's restaurants.
+    zip_area
+    #" Borough of the lot's restaurants.
+    borough
+    #" Rodent inspections (Initial or Compliance) at the lot since 2022.
+    rodent_inspections
+    #" Rodent inspections at the lot since 2022 that found active rat signs.
+    with_active_signs
+    #" Rodent inspections at the lot since 2022 that passed.
+    passed
+    #" Rodent inspections at the lot in the last 12 months.
+    rodent_inspections_12m
+    #" Rodent inspections at the lot in the last 12 months that found active rat signs.
+    with_active_signs_12m
+    #" Date of the newest rodent inspection at the lot.
+    last_rodent_inspection
+    #" Date of the newest inspection that found active rat signs at the lot.
+    last_active_signs
+} extend {
+  primary_key: bbl
+  public dimension:
+    #" True when an inspection found active rat signs at this building in the last 12 months.
+    active_signs_last_12m is with_active_signs_12m > 0
+  public measure:
+    #" Number of building lots.
+    building_count is count()
+    #" Building lots where an inspection found active rat signs in the last 12 months.
+    buildings_with_active_signs_12m is count() { where: with_active_signs_12m > 0 }
+}
+
+// ── restaurants ────────────────────────────────────────────────────────────────────────────
+#" Every restaurant in the city's inspection file: name, address, cuisine, ZIP code area, neighborhood, and (through status and building) its current grade, closures and the rodent inspections at its building.
+#(agent) Restaurants with no ZIP code area (zip_area null, 1.7%) still count for New York City and their borough; they only drop out of ZIP code numbers.
+#(agent) Restaurants that closed for good drop out of the city's file, so the data holds almost no inspections before 2022.
+#(agent) Rodent results come through building: they are per building lot, not per restaurant. Say "at this building".
+source: restaurants is restaurants_table include {
+  public:
+    #" Restaurant ID (the city's CAMIS number).
+    camis
+    #" Business name, as the restaurant registered it ("doing business as").
+    name
+    #" Borough: Manhattan, Brooklyn, Queens, Bronx or Staten Island (null when the city's file has none).
+    borough
+    #" Street address: building number and street.
+    address
+    #" The restaurant's own 5-digit ZIP code.
+    zipcode
+    #" ZIP code area it counts toward (MODZCTA). Null for 1.7% of restaurants with no usable ZIP code or map point.
+    zip_area
+    #" How zip_area was found: 'ZIP code' (its own ZIP code) or 'map point' (its own ZIP code isn't an area).
+    zip_area_from
+    #" Neighborhood its map point is in (the city's 2020 neighborhood areas).
+    neighborhood
+    #" Cuisine, as the restaurant reported it, e.g. American, Chinese, Pizza.
+    cuisine
+    #" Latitude of its map point (null when the city has none).
+    latitude
+    #" Longitude of its map point.
+    longitude
+    #" Building lot (BBL), for the rodent inspections at its building.
+    bbl
+  internal: building, street, nta2020, bin, community_board, council_district
+} extend {
+  primary_key: camis
+  join_one: status is restaurant_status with camis
+  join_one: building_lot is buildings with bbl
+  join_one: zip is zip_areas with zip_area
+
+  public dimension:
+    #" Borough, with 'Unknown' when the city's file has none.
+    borough_name is coalesce(borough, 'Unknown')
+    #" True once the restaurant has been inspected. New restaurants are listed before their first inspection.
+    is_inspected is status.camis is not null
+    #" Current letter grade: A, B, C, Grade pending, Not yet graded, No grade yet, or Not inspected yet. Grade pending is NOT a C.
+    current_grade is pick 'Not inspected yet' when status.camis is null else status.current_grade
+    #" True when the restaurant was closed at its newest closed/re-opened event.
+    is_closed_now is pick true when status.is_closed_now else false
+    #" True when an inspection found active rat signs at its building in the last 12 months.
+    building_active_signs_12m is coalesce(building_lot.with_active_signs_12m, 0) > 0
+    #" True when its building lot holds other restaurants too (the rodent results are shared).
+    shares_building is coalesce(building_lot.restaurant_count, 0) > 1
+
+  public measure:
+    #" Number of restaurants.
+    restaurant_count is count()
+    #" Restaurants inspected at least once.
+    inspected_count is count() { where: status.camis is not null }
+    #" Restaurants whose current grade is A, B or C (graded).
+    graded_restaurants is count() { where: current_grade = 'A' | 'B' | 'C' }
+    # percent
+    #" Share of graded restaurants (current grade A, B or C) whose current grade is an A. Grade pending and ungraded restaurants are left out.
+    current_a_share is count() { where: current_grade = 'A' } / nullif(graded_restaurants, 0)
+    #" Restaurants with a current A.
+    current_a_count is count() { where: current_grade = 'A' }
+    #" Restaurants with a current B.
+    current_b_count is count() { where: current_grade = 'B' }
+    #" Restaurants with a current C.
+    current_c_count is count() { where: current_grade = 'C' }
+    #" Restaurants whose current grade is pending (NOT a C).
+    current_pending_count is count() { where: current_grade = 'Grade pending' }
+    #" Restaurants closed at their newest closed/re-opened event.
+    closed_now_count is count() { where: is_closed_now }
+    #" Restaurants closed at least once in the data.
+    ever_closed_count is count() { where: status.closures > 0 }
+    #" Restaurants with a building lot (BBL), so rodent results can be shown.
+    with_building_count is count() { where: bbl is not null }
+    #" Restaurants whose building had active rat signs in the last 12 months.
+    building_active_signs_count is count() { where: building_active_signs_12m }
+    # percent
+    #" Share of restaurants with a building lot whose building had active rat signs in the last 12 months.
+    building_active_signs_share is building_active_signs_count / nullif(with_building_count, 0)
+}
+
+// ── inspections ────────────────────────────────────────────────────────────────────────────
+#" One row per restaurant inspection: score, grade, what happened (closed?), and how many violations, critical violations and pest findings. Defined in the model from the city's rows.
+#(agent) LOWER score is better: 0-13 is an A, 14-27 a B, 28 or more a C.
+#(agent) Only some inspections give a letter grade. Use grade_a_share (A among A, B and C); 'Grade pending' is NOT a C and is left out.
+#(agent) Violations are what the inspector found, not complaints from the public.
+#(agent) Restaurants with no ZIP code area still count for New York City and their borough.
+source: inspections is inspections_base include {
+  public:
+    #" Restaurant ID.
+    camis
+    #" Date of the inspection.
+    inspection_date
+    #" Calendar year of the inspection.
+    inspection_year
+    #" Month of the inspection (first day of the month).
+    inspection_month
+    #" Inspection program ('Cycle inspection' is the regular graded program).
+    program
+    #" Initial, Re-inspection, Reopening (after a closure) or Compliance.
+    inspection_stage
+    #" Violations cited, No violations, Closed, Re-closed or Re-opened.
+    result
+    #" Grade given at this inspection: A, B, C, Grade pending, Not yet graded, or No grade (most inspections). Grade pending is NOT a C.
+    grade_name
+    #" Score: points for violations found, so LOWER IS BETTER. 0-13 is an A, 14-27 a B, 28 or more a C.
+    inspection_score
+    #" Date of the grade.
+    grade_date
+    #" Violations cited at this inspection.
+    violations_cited
+    #" Critical violations cited (the ones most likely to make people sick).
+    critical_violations
+    #" Violations for mice, rats, roaches or flies themselves (not only conditions that attract them).
+    pest_findings
+  internal: inspection_key
+} extend {
+  primary_key: inspection_key
+  join_one: closure is closure_events on closure.inspection_key = inspection_key
+  join_one: restaurant is restaurants with camis
+  join_one: info is build_info on true
+
+  public dimension:
+    #" True when this inspection STARTED a closure (the restaurant was open before). Count closures with closure_count.
+    is_closure is pick true when closure.starts_closure else false
+    #" True when at least one critical violation was cited.
+    has_critical is critical_violations > 0
+    #" True when the inspector found mice, rats, roaches or flies.
+    has_pest_finding is pest_findings > 0
+    #" True for inspections in the last 12 months (from build_info.last_12_months_from).
+    is_last_12_months is inspection_date >= info.last_12_months_from
+    #" Score band matching the grade cut-offs: A range (0-13), B range (14-27), C range (28+), or No score.
+    score_band is
+      pick 'A range (0-13)' when inspection_score <= 13
+      pick 'B range (14-27)' when inspection_score <= 27
+      pick 'C range (28+)' when inspection_score >= 28
+      else 'No score'
+
+  public measure:
+    #" Number of inspections.
+    inspection_count is count()
+    #" Number of restaurants inspected.
+    restaurant_count is count(camis)
+    # number="0.0"
+    #" Average score, one vote per inspection with a score. LOWER IS BETTER.
+    avg_score is avg(inspection_score)
+    #" Inspections that gave an A, B or C.
+    graded_count is count() { where: grade_name = 'A' | 'B' | 'C' }
+    # percent
+    #" Share of graded inspections (A, B or C) that gave an A. Grade pending is left out.
+    grade_a_share is count() { where: grade_name = 'A' } / nullif(graded_count, 0)
+    #" Inspections that gave an A.
+    grade_a_count is count() { where: grade_name = 'A' }
+    #" Inspections that gave a B.
+    grade_b_count is count() { where: grade_name = 'B' }
+    #" Inspections that gave a C.
+    grade_c_count is count() { where: grade_name = 'C' }
+    #" Closures: times the Health Department closed a restaurant that was open. A closure with several failed reopening inspections counts once.
+    closure_count is count() { where: is_closure }
+    # number="#,##0.0"
+    #" Closures per 1,000 inspections.
+    closures_per_1000 is 1000 * closure_count / nullif(inspection_count, 0)
+    #" Restaurants closed at least once.
+    restaurants_closed is count(camis) { where: is_closure }
+    #" Inspections with at least one critical violation.
+    critical_inspection_count is count() { where: has_critical }
+    # percent
+    #" Share of inspections with at least one critical violation.
+    critical_rate is critical_inspection_count / nullif(inspection_count, 0)
+    #" Inspections where the inspector found mice, rats, roaches or flies.
+    pest_inspection_count is count() { where: has_pest_finding }
+    # percent
+    #" Share of inspections where the inspector found mice, rats, roaches or flies.
+    pest_rate is pest_inspection_count / nullif(inspection_count, 0)
+    #" Violations cited across these inspections.
+    total_violations is violations_cited.sum()
+    # number="0.0"
+    #" Violations cited per inspection.
+    violations_per_inspection is violations_cited.sum() / nullif(inspection_count, 0)
+}
+
+// ── violations ─────────────────────────────────────────────────────────────────────────────
+#" Every row of the city's inspection file: one violation the inspector cited (or one row for an inspection with none). What was wrong, how critical, at which restaurant.
+#(agent) One row per violation. For inspection counts, scores, grades or closures use inspections; for restaurants use restaurants.
+#(agent) Violations are what the inspector found, not complaints from the public.
+#(agent) Group by violation (the short name) or violation_group, not by code: the city reused codes over time.
+source: violations is rows_base include {
+  public:
+    #" Restaurant ID (the city's CAMIS number).
+    camis
+    #" Date of the inspection.
+    inspection_date
+  public: *
+  // raw columns and helper fields: replaced by the readable dimensions above
+  internal:
+    inspection_type, action, violation_code, violation_description, critical_flag, score, grade, grade_date,
+    inspection_key, closure_event, grade_code, score_value, grade_date_value
+} extend {
+  join_one: restaurant is restaurants with camis
+  join_one: info is build_info on true
+
+  public dimension:
+    #" True for rows in the last 12 months (from build_info.last_12_months_from).
+    is_last_12_months is inspection_date >= info.last_12_months_from
+
+  public measure:
+    #" Violations cited.
+    violation_count is count() { where: has_violation }
+    #" Critical violations cited.
+    critical_violation_count is count() { where: severity = 'Critical' }
+    # percent
+    #" Share of cited violations that are critical.
+    critical_share is critical_violation_count / nullif(violation_count, 0)
+    #" Violations for mice, rats, roaches or flies themselves.
+    pest_finding_count is count() { where: is_pest_finding }
+    #" Inspections with at least one row here.
+    inspection_count is count(inspection_key)
+    #" Restaurants with at least one row here.
+    restaurant_count is count(camis)
+}
+
+// ── rodent_inspections ─────────────────────────────────────────────────────────────────────
+#" Rodent inspections and treatments since 2022 at the building lots (BBL) that hold a restaurant (Department of Health). One row each.
+#(agent) Rodent results are per BUILDING LOT, not per restaurant: a lot can hold several businesses and homes. Say "at this building", never that a restaurant had rats.
+#(agent) An inspection is not a problem by itself. Count inspections that found active rat signs (active_signs_count), shown with passed_count where useful. Treatments (bait, monitoring) are not inspections.
+source: rodent_inspections is rodent_rows extend {
+  join_one: building_lot is buildings with bbl
+  join_one: info is build_info on true
+
+  public dimension:
+    #" True for rodent inspections in the last 12 months (from build_info.last_12_months_from).
+    is_last_12_months is inspection_date >= info.last_12_months_from
+
+  public measure:
+    #" Rodent inspections (Initial or Compliance; not treatments).
+    rodent_inspection_count is count() { where: is_inspection }
+    #" Inspections that found active rat signs.
+    active_signs_count is count() { where: has_active_signs }
+    #" Inspections that passed.
+    passed_count is count() { where: result_group = 'Passed' }
+    #" Inspections that failed for another reason (conditions, no active signs).
+    failed_other_count is count() { where: result_group = 'Failed for another reason' }
+    # percent
+    #" Share of rodent inspections that found active rat signs.
+    active_signs_share is active_signs_count / nullif(rodent_inspection_count, 0)
+    #" Building lots inspected.
+    buildings_inspected is count(bbl) { where: is_inspection }
+    #" Building lots where an inspection found active rat signs.
+    buildings_with_active_signs is count(bbl) { where: has_active_signs }
+}

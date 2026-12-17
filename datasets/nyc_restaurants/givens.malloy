@@ -1,0 +1,203 @@
+##! experimental { access_modifiers givens }
+
+// Page filters. Each given becomes a control; an empty filter (f'') means "all".
+// The pages draw their own filter bar (stage 3). RESTAURANT is set by clicking a restaurant or a
+// search result; RESTAURANT_SEARCH by typing in the search box.
+import "restaurant_check.malloy"
+
+given:
+  # label="Borough" control=select suggest { query=borough_suggest dimension=borough_name }
+  BOROUGH :: filter<string> is f''
+  # label="ZIP code" control=select suggest { query=zip_suggest dimension=zip_area }
+  ZIP :: filter<string> is f''
+  # label="Cuisine" control=multiselect suggest { query=cuisine_suggest dimension=cuisine }
+  CUISINE :: filter<string> is f''
+  # label="Current grade" control=multiselect suggest { query=grade_suggest dimension=current_grade }
+  GRADE :: filter<string> is f''
+  # label="Inspection date"
+  PERIOD :: filter<date> is f''
+  // Set by clicking a restaurant (lists, map, search); used by the restaurant page.
+  # label="Restaurant"
+  RESTAURANT :: filter<string> is f''
+  // Set by the search box as you type: a "contains" filter on the name or the address.
+  # label="Search for a restaurant"
+  RESTAURANT_SEARCH :: filter<string> is f''
+
+// ── Options for the filter menus ─────────────────────────────────────────────────────────────
+
+#" Boroughs, most restaurants first.
+query: borough_suggest is restaurants -> {
+  group_by: borough_name
+  aggregate: restaurant_count
+  order_by: restaurant_count desc
+}
+
+#" ZIP code areas in numeric order, within the chosen borough, with their main neighborhoods.
+query: zip_suggest is restaurants -> {
+  where: zip_area is not null, borough_name ~ $BOROUGH
+  group_by: zip_area, neighborhoods is zip.neighborhoods
+  aggregate: restaurant_count
+  order_by: zip_area
+}
+
+#" Cuisines, most restaurants first, within the chosen borough and ZIP code.
+query: cuisine_suggest is restaurants -> {
+  where: cuisine is not null, borough_name ~ $BOROUGH, zip_area ~ $ZIP
+  group_by: cuisine
+  aggregate: restaurant_count
+  order_by: restaurant_count desc
+  limit: 200
+}
+
+#" Current grades in a fixed order: A, B, C, Grade pending, then the rest.
+query: grade_suggest is restaurants -> {
+  group_by: current_grade
+  aggregate:
+    restaurant_count
+    grade_order is min(
+      pick 1 when current_grade = 'A'
+      pick 2 when current_grade = 'B'
+      pick 3 when current_grade = 'C'
+      pick 4 when current_grade = 'Grade pending'
+      pick 5 when current_grade = 'Not yet graded'
+      pick 6 when current_grade = 'No grade yet'
+      else 7
+    )
+  order_by: grade_order asc
+}
+
+#" Restaurants whose name or address contains what was typed in the search box (at most 10).
+query: restaurant_search is restaurants -> {
+  where: name ~ $RESTAURANT_SEARCH or address ~ $RESTAURANT_SEARCH
+  group_by: camis, name, address, borough_name, zip_area, cuisine, current_grade
+  order_by: name
+  limit: 10
+}
+
+// ── Sources that follow the filters ───────────────────────────────────────────────────────────
+// They live here, next to the givens, because restaurant_check.malloy can't see the filters.
+
+// Inspection numbers per ZIP code area, with the Cuisine and Inspection date filters (not the
+// Borough or ZIP filters: they compare ZIP code areas with each other).
+source: zip_inspection_stats is inspections -> {
+  where: restaurant.zip_area is not null, restaurant.cuisine ~ $CUISINE, inspection_date ~ $PERIOD
+  group_by: zip_area is restaurant.zip_area
+  aggregate:
+    restaurants is restaurant_count
+    inspection_count, graded_count, grade_a_share, avg_score,
+    closure_count, closures_per_1000, critical_rate, pest_rate
+} extend { primary_key: zip_area }
+
+// Rodent inspections per ZIP code area (by the building lot's ZIP code area), with the Inspection
+// date filter. Not the Cuisine filter: rodent results belong to the building, not one restaurant.
+source: zip_rodent_stats is rodent_inspections -> {
+  where: building_lot.zip_area is not null, inspection_date ~ $PERIOD
+  group_by: zip_area is building_lot.zip_area
+  aggregate:
+    rodent_inspection_count, active_signs_count, passed_count,
+    buildings_inspected, buildings_with_active_signs
+    building_active_share is buildings_with_active_signs / nullif(buildings_inspected, 0)
+} extend { primary_key: zip_area }
+
+// One row per ZIP code area, with its five-step ratings: ZIP code areas with enough data are ranked
+// and split into five equal groups, 0 much lower ... 4 much higher (DECISIONS.md #12).
+source: zip_stats_base is zip_areas extend {
+  join_one: i is zip_inspection_stats with zip_area
+  join_one: r is zip_rodent_stats with zip_area
+} -> {
+  group_by:
+    zip_area, borough, neighborhoods, residents, shape_geojson
+    restaurants is coalesce(i.restaurants, 0)
+    inspection_count is coalesce(i.inspection_count, 0)
+    graded_count is coalesce(i.graded_count, 0)
+    grade_a_share is i.grade_a_share
+    avg_score is i.avg_score
+    closure_count is coalesce(i.closure_count, 0)
+    closures_per_1000 is i.closures_per_1000
+    critical_rate is i.critical_rate
+    pest_rate is i.pest_rate
+    buildings_inspected is coalesce(r.buildings_inspected, 0)
+    buildings_with_active_signs is coalesce(r.buildings_with_active_signs, 0)
+    building_active_share is r.building_active_share
+    is_rated is coalesce(i.inspection_count, 0) >= 100 and coalesce(i.graded_count, 0) >= 20
+    is_rodent_rated is coalesce(r.buildings_inspected, 0) >= 20
+} -> {
+  group_by: zip_area, borough, neighborhoods, residents, shape_geojson, restaurants, inspection_count, graded_count,
+    grade_a_share, avg_score, closure_count, closures_per_1000, critical_rate, pest_rate,
+    buildings_inspected, buildings_with_active_signs, building_active_share, is_rated, is_rodent_rated
+  aggregate:
+    rated_zips is all(count(), is_rated)
+    rodent_rated_zips is all(count(), is_rodent_rated)
+  calculate:
+    grade_rank is rank() { partition_by: is_rated; order_by: grade_a_share asc }
+    closure_rank is rank() { partition_by: is_rated; order_by: closures_per_1000 asc }
+    critical_rank is rank() { partition_by: is_rated; order_by: critical_rate asc }
+    pest_rank is rank() { partition_by: is_rated; order_by: pest_rate asc }
+    rodent_rank is rank() { partition_by: is_rodent_rated; order_by: building_active_share asc }
+} -> {
+  select: zip_area, borough, neighborhoods, residents, shape_geojson, restaurants, inspection_count, graded_count,
+    grade_a_share, avg_score, closure_count, closures_per_1000, critical_rate, pest_rate,
+    buildings_inspected, buildings_with_active_signs, building_active_share, is_rated, is_rodent_rated
+    grade_rating is pick least(4, floor(5 * (grade_rank - 1) / rated_zips)) when is_rated else null
+    closure_rating is pick least(4, floor(5 * (closure_rank - 1) / rated_zips)) when is_rated else null
+    critical_rating is pick least(4, floor(5 * (critical_rank - 1) / rated_zips)) when is_rated else null
+    pest_rating is pick least(4, floor(5 * (pest_rank - 1) / rated_zips)) when is_rated else null
+    rodent_rating is pick least(4, floor(5 * (rodent_rank - 1) / rodent_rated_zips)) when is_rodent_rated else null
+}
+#" One row per ZIP code area: restaurants, inspections, A grades, closures, critical violations, pest findings and active rat signs at restaurant buildings, with five-step ratings. Follows the Cuisine and Inspection date filters.
+#(agent) Ratings compare ZIP code areas with each other, not restaurants: 0 much lower, 1 lower, 2 about average, 3 higher, 4 much higher than the other rated ZIP code areas. Null means not enough data. Never add ratings into one score.
+#(agent) A HIGH grade_rating is good (more A grades); a high closure, critical, pest or rodent rating is bad. Say which way is better.
+#(agent) Rodent numbers are per building lot and ignore the Cuisine filter. Say "restaurant buildings with active rat signs".
+source: zip_stats is zip_stats_base include {
+  public:
+    #" ZIP code area (MODZCTA), named by its main ZIP code.
+    zip_area
+    #" Borough covering most of the area.
+    borough
+    #" Main neighborhoods (up to 3).
+    neighborhoods
+    #" Residents (the city's estimate).
+    residents
+    #" Outline as GeoJSON text, for maps.
+    shape_geojson
+    #" Restaurants inspected (with the filters).
+    restaurants
+    #" Inspections (with the filters).
+    inspection_count
+    #" Inspections that gave an A, B or C.
+    graded_count
+    #" Share of graded inspections that gave an A. Higher is better.
+    grade_a_share
+    #" Average score. LOWER IS BETTER.
+    avg_score
+    #" Closures (each counted once).
+    closure_count
+    #" Closures per 1,000 inspections.
+    closures_per_1000
+    #" Share of inspections with at least one critical violation.
+    critical_rate
+    #" Share of inspections where the inspector found mice, rats, roaches or flies.
+    pest_rate
+    #" Restaurant building lots with a rodent inspection (with the date filter).
+    buildings_inspected
+    #" Restaurant building lots where an inspection found active rat signs.
+    buildings_with_active_signs
+    #" Share of inspected restaurant building lots where an inspection found active rat signs.
+    building_active_share
+    #" True when the area has 100+ inspections and 20+ graded ones (with the filters): enough to rate.
+    is_rated
+    #" True when 20+ restaurant building lots had a rodent inspection: enough to rate rodents.
+    is_rodent_rated
+    #" A grades rating, 0 much lower ... 4 much higher share of A grades than other rated areas. HIGHER IS BETTER. Null: not enough data.
+    grade_rating
+    #" Closures rating (closures per 1,000 inspections), 0 much lower ... 4 much higher. Higher is worse.
+    closure_rating
+    #" Critical violations rating (share of inspections with one), 0 much lower ... 4 much higher. Higher is worse.
+    critical_rating
+    #" Pest findings rating (share of inspections finding pests), 0 much lower ... 4 much higher. Higher is worse.
+    pest_rating
+    #" Rodent rating (share of restaurant buildings with active rat signs), 0 much lower ... 4 much higher. Higher is worse.
+    rodent_rating
+} extend {
+  primary_key: zip_area
+}

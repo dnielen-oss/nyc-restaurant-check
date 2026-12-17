@@ -3,7 +3,7 @@
 A free dashboard of New York City restaurant health inspections: grades, violations, closures and
 rodent inspections, by ZIP code, neighborhood and restaurant.
 
-**Work in progress.** Stage 1 of 6: the data and its daily refresh. The full README comes with the
+**Work in progress.** Stages 1 and 2 of 6: the data, its daily refresh and the Malloy model. The full README comes with the
 site. Every decision so far is in [DECISIONS.md](DECISIONS.md).
 
 ## Data so far
@@ -30,3 +30,13 @@ python -m venv .venv
 ```
 
 The data refreshes itself every day: see [.github/workflows/refresh.yml](.github/workflows/refresh.yml).
+
+## The model
+
+The Malloy model is in [datasets/nyc_restaurants/](datasets/nyc_restaurants/): base sources, derived
+sources and sources that follow the filters (DECISIONS.md #9). Check its numbers against DuckDB with
+malloyyo 0.2.81 installed (`npm install -g @malloydata/malloyyo@0.2.81`):
+
+```bash
+.venv/Scripts/python scripts/check_model.py
+```

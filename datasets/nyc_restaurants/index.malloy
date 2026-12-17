@@ -1,0 +1,20 @@
+##! experimental { access_modifiers givens }
+
+##" NYC Restaurant Check: New York City restaurant inspections (grades, scores, violations, closures) and rodent inspections at restaurant buildings (NYC Open Data), by ZIP code area, neighborhood and restaurant. Refreshed daily.
+## dataset { title="NYC Restaurant Check" }
+
+// The export surface: only what is listed here is visible to queries, pages and AI tools.
+// The *_table sources and the *_base / helper stages (rows_base, current_grade, latest_score,
+// closure_summary, zip_inspection_stats, zip_rodent_stats) are deliberately NOT exported.
+//   Base sources (one per data file): build_info, zip_areas, restaurants, violations, rodent_inspections
+//   Derived sources (defined in the model): closure_events, inspections, restaurant_status, buildings
+//   Derived sources that follow the filters: zip_stats
+import { build_info, zip_areas, restaurants, violations, rodent_inspections, closure_events, inspections, restaurant_status, buildings } from 'restaurant_check.malloy'
+import { BOROUGH, ZIP, CUISINE, GRADE, PERIOD, RESTAURANT, RESTAURANT_SEARCH, zip_stats } from 'givens.malloy'
+
+export {
+  build_info, zip_areas, restaurants, violations, rodent_inspections,
+  closure_events, inspections, restaurant_status, buildings,
+  zip_stats,
+  BOROUGH, ZIP, CUISINE, GRADE, PERIOD, RESTAURANT, RESTAURANT_SEARCH
+}

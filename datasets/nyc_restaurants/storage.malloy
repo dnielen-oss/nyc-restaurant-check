@@ -1,0 +1,10 @@
+// Where the data lives. One source per Parquet file in data/ (built by scripts/build_data.py);
+// the rest of the model builds on these.
+//
+// LOCAL paths for now (preview, lint and checks). A built site reads the files from a web address:
+// the bundle step points these at the GitHub raw URL when the site is published (stage 6).
+source: restaurants_table is duckdb.table('data/restaurants.parquet')
+source: inspection_rows_table is duckdb.table('data/inspection_rows.parquet')
+source: rodent_inspections_table is duckdb.table('data/rodent_inspections.parquet')
+source: zip_areas_table is duckdb.table('data/zip_areas.parquet')
+source: build_info_table is duckdb.table('data/build_info.parquet')
