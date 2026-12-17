@@ -68,10 +68,11 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
 .nr-sticky { position: sticky; top: 0; z-index: 50; box-shadow: 0 2px 6px rgba(20,30,45,.12); }
 .nr-top { background: ${C.header}; color: #fff; border-bottom: 1px solid ${C.headerLine}; }
 .nr-top-inner { max-width: 1240px; margin: 0 auto; padding: 0 24px; box-sizing: border-box; display: grid;
-  grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: 16px; height: 58px; }
+  grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: stretch; gap: 16px; height: 58px; }
 .nr-brand { display: flex; align-items: center; font-weight: 700; font-size: 19px; color: #fff; text-decoration: none; white-space: nowrap; }
 .nr-brand:hover { text-decoration: underline; }
-.nr-tabs { display: flex; justify-content: center; }
+.nr-tabs { display: flex; justify-content: center; min-width: 0; overflow-x: auto; scrollbar-width: none; } /* narrow screens: the tabs scroll, not the page */
+@media (max-width: 1000px) { .nr-tabs { justify-content: flex-start; } }
 .nr-tab { background: none; border: 0; color: ${C.tabText}; font: inherit; font-size: 15px; padding: 0 13px; display: flex; align-items: center;
   cursor: pointer; border-top: 3px solid transparent; border-bottom: 3px solid transparent; white-space: nowrap; }
 .nr-tab:hover { color: #fff; }
