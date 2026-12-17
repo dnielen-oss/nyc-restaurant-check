@@ -31,7 +31,7 @@ export function SelectionPanel({ givens, ratingLabel, fallbackZip = null }) {
   const [pick] = usePick();
   const zipsQ = useQuery({ query: "panel_zips", givens });
   const nearQ = useQuery({ query: "panel_nearby", givens });
-  const zip = pick || pickedZip(givens) || fallbackZip;
+  const zip = fallbackZip || pick || pickedZip(givens); // fallbackZip: the restaurant page's own ZIP code
   const boro = picked(givens && givens.BOROUGH);
   const cuisine = picked(givens && givens.CUISINE);
 

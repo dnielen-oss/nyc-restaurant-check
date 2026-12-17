@@ -6,6 +6,7 @@ import {
 } from "./shared/ui.jsx";
 import { ChartCss, Bars, Trend, RestaurantList } from "./shared/charts.jsx";
 import { SelectionPanel } from "./shared/selection.jsx";
+import { ZipMapSection, restaurantDotHover } from "./shared/zipmap.jsx";
 import { trendChange, TREND_NOTE } from "./shared/trend.js";
 
 // CLOSURES page (queries in closures.malloy). A closure is counted once, from "closed" until
@@ -20,8 +21,10 @@ export default function Dashboard({ givens: rawGivens }) {
   const reasonQ = useQuery(req("closure_reasons"));
   const visitsQ = useQuery(req("closing_visits"));
   const recentQ = useQuery(req("recent_closures"));
+  const zipsQ = useQuery(req("map_zips", ratingGivens));
+  const dotsQ = useQuery(req("closed_now_dots"));
 
-  const boro = picked(rawGivens.BOROUGH), zip = pickedZip(rawGivens);
+  const boro = picked(rawGivens.BOROUGH), zip = pickedZip(rawGivens), cuisine = picked(rawGivens.CUISINE);
   const where = zip ? `ZIP code ${zip}` : boro || "New York City";
   const c = wait ? null : firstRow(cardQ), now = wait ? null : firstRow(nowQ);
   const reasons = wait ? null : ready(reasonQ);
@@ -34,7 +37,7 @@ export default function Dashboard({ givens: rawGivens }) {
   const points = trend ? trend.filter((r) => Number(r.inspection_count) >= 50).map((r) => ({ x: String(r.trend_month).slice(0, 10), y: Number(r.closures_per_1000), note: `per 1,000 inspections (${fmt(r.closure_count)} closures)` })) : null;
   const change = trend ? trendChange(trend, "closures_per_1000", "inspection_count") : null;
   const recent = wait ? null : ready(recentQ);
-  const errors = [datesQ, cardQ, nowQ, trendQ, boroQ, reasonQ, visitsQ, recentQ].map((x) => x.error);
+  const errors = [datesQ, cardQ, nowQ, trendQ, boroQ, reasonQ, visitsQ, recentQ, zipsQ, dotsQ].map((x) => x.error);
 
   return (
     <PageShell current="closures" filtersBar={<FilterBar givens={rawGivens} period={period} />}
@@ -46,7 +49,7 @@ export default function Dashboard({ givens: rawGivens }) {
       </header>
       <HowTo steps={[
         { text: "Pick a borough, ZIP code or cuisine.", target: "filters" },
-        { text: "See why restaurants are closed.", target: "reasons" },
+        { text: "Find closed restaurants on the map.", target: "map" },
         { text: "Open a recently closed restaurant.", target: "recent" },
       ]} words={[
         ["Closure", " inspectors shut it until problems are fixed."],
@@ -80,7 +83,7 @@ export default function Dashboard({ givens: rawGivens }) {
             text: pct(Number(r.inspection_count) / Math.max(1, nVisits)), color: r.violation_group === "Pests" ? C.steps[4] : C.navy,
             title: `${fmt(r.inspection_count)} of ${fmt(nVisits)} closing visits`,
           })) : null} empty="No closures with these filters." />
-          <p className="nr-note">Share of closing visits that found each kind of problem, {period.label}.</p>
+          <p className="nr-note">Share of closing visits with each problem, {period.label}.</p>
         </section>
         <section className="nr-card" id="trend">
           <h3>Are closures going up or down?</h3>
@@ -90,21 +93,16 @@ export default function Dashboard({ givens: rawGivens }) {
         </section>
       </div>
 
-      <section className="nr-card" id="boroughs">
-        <h3>Which boroughs have the most closures?</h3>
-        <p className="nr-answer">{boros && boros.length > 1 ? `${boros[0].borough} has the most; ${boros[boros.length - 1].borough} the fewest.` : "…"}</p>
-        <Bars loading={!boros} rows={boros ? boros.map((r) => ({
-          key: r.borough, label: r.borough, value: Number(r.closures_per_1000), text: fmt1(r.closures_per_1000),
-          sub: `${plural(r.closure_count, "closure")}`, color: C.navy, title: `${fmt(r.inspection_count)} inspections`,
-        })) : null} />
-        <p className="nr-note">Closures per 1,000 inspections, {period.label}. Follows the Cuisine filter only.</p>
-      </section>
+      <ZipMapSection id="map" title="Which ZIP codes have the most closures?" measures={["closure"]} zips={wait ? null : ready(zipsQ)}
+                     boro={boro} zipFilter={zip} cuisine={cuisine} period={period.ratingLabel}
+                     dots={{ label: "Restaurants closed right now", rows: wait ? null : ready(dotsQ),
+                             hover: restaurantDotHover((d) => <b style={{ color: C.worseText }}>Closed since {fmtDay(d.last_closed)}</b>) }} />
 
       <section className="nr-card" id="recent">
         <h3>Which restaurants were closed most recently?</h3>
         <p className="nr-answer">{recent ? (recent.length ? `${recent.filter((r) => r.still_closed).length} of the newest ${recent.length} are still closed.` : "None with these filters.") : "…"}</p>
-        <RestaurantList loading={!recent} rows={recent ? recent.map((r) => ({ ...r, key: r.inspection_date,
-          right: <>Closed {fmtDay(r.inspection_date)}<br /><b style={{ color: r.still_closed ? C.worseText : C.betterText }}>{r.still_closed ? "Still closed" : "Reopened"}</b></> })) : null}
+        <RestaurantList loading={!recent} rows={recent ? recent.map((r) => ({ ...r, what: "Closed", date: r.inspection_date,
+          extra: <b style={{ color: r.still_closed ? C.worseText : C.betterText }}>{r.still_closed ? "Still closed" : "Reopened"}</b> })) : null}
                         empty="No closures with these filters." />
       </section>
 

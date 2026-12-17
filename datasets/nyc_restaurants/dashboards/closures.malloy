@@ -56,6 +56,8 @@ query: recent_closures is sel_inspections -> {
     cuisine is restaurant.cuisine
     current_grade is restaurant.current_grade
     still_closed is restaurant.is_closed_now
+    newest_inspection is restaurant.status.newest_inspection
+    grade_date is restaurant.status.current_grade_date
   order_by: inspection_date desc
   limit: 15
 }

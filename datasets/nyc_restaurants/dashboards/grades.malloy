@@ -55,6 +55,7 @@ query: c_restaurants is sel_restaurants -> {
   group_by: camis, name, address, zip_area, cuisine, current_grade
     grade_date is status.current_grade_date
     latest_score is status.latest_score
+    newest_inspection is status.newest_inspection
   order_by: grade_date desc
   limit: 15
 }

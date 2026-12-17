@@ -4,10 +4,20 @@
 //   - a picked ZIP code gets a "Filter page to this ZIP code" link;
 //   - clicking it again, or Clear filters, goes back to all of NYC.
 // The picked id lives in the page address as "pick", so Clear filters can reset it.
-import React from "react";
+import React, { useCallback, useEffect } from "react";
 import { filters, useGiven, useUrlState } from "@malloyyo/dashboard";
 
-export const usePick = () => useUrlState("pick", "");
+// The pick also goes into the browser's session storage, so it follows you to the other pages
+// (the page links only carry the filters). Where storage is blocked, it stays on this page.
+const KEY = "nr-pick";
+const stored = () => { try { return window.sessionStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
+const store = (v) => { try { if (v) window.sessionStorage.setItem(KEY, v); else window.sessionStorage.removeItem(KEY); } catch (e) { /* blocked */ } };
+export function usePick() {
+  const [pick, setUrl] = useUrlState("pick", "");
+  useEffect(() => { if (!pick) { const s = stored(); if (s) setUrl(s); } }, []);
+  const set = useCallback((v) => { store(v || ""); setUrl(v || ""); }, [setUrl]);
+  return [pick, set];
+}
 
 // items: [{ id, title, value, sub, color }]
 export function RankedList({ items, pick, setPick, setFocus, label }) {

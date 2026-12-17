@@ -6,6 +6,7 @@ import {
 } from "./shared/ui.jsx";
 import { ChartCss, Bars, Trend, RestaurantList } from "./shared/charts.jsx";
 import { SelectionPanel } from "./shared/selection.jsx";
+import { ZipMapSection } from "./shared/zipmap.jsx";
 import { trendChange, TREND_NOTE } from "./shared/trend.js";
 
 // GRADES & SCORES page (queries in grades.malloy). A lower score is better; "Grade pending" is
@@ -35,6 +36,7 @@ export default function Dashboard({ givens: rawGivens }) {
   const cuisineG = useGiven("CUISINE");
   const [order, setOrder] = useUrlState("order", "most");
 
+  const zipsQ = useQuery(req("map_zips", ratingGivens));
   const boro = picked(rawGivens.BOROUGH), zip = pickedZip(rawGivens), cuisine = picked(rawGivens.CUISINE);
   const where = zip ? `ZIP code ${zip}` : boro || "New York City";
   const scoped = !!(zip || boro || cuisine);
@@ -65,7 +67,7 @@ export default function Dashboard({ givens: rawGivens }) {
   })) : null;
 
   const cRows = wait ? null : ready(cQ);
-  const errors = [datesQ, gradeQ, scoreQ, cityQ, mixQ, bandQ, trendQ, cuisineQ, cQ].map((x) => x.error);
+  const errors = [zipsQ, datesQ, gradeQ, scoreQ, cityQ, mixQ, bandQ, trendQ, cuisineQ, cQ].map((x) => x.error);
   const nyc = (txt) => (scoped && city ? txt : "");
 
   return (
@@ -144,12 +146,15 @@ export default function Dashboard({ givens: rawGivens }) {
         <p className="nr-note">Share of graded restaurants with an A right now. Cuisines with 30 or more graded restaurants. Click one to filter the page.</p>
       </section>
 
+      <ZipMapSection title="Which ZIP codes have the most A grades?" measures={["grade"]} zips={wait ? null : ready(zipsQ)}
+                     boro={boro} zipFilter={zip} cuisine={cuisine} period={period.ratingLabel} />
+
       <section className="nr-card" id="c-list">
         <h3>Which restaurants have a C right now?</h3>
         <p className="nr-answer">{g ? (Number(g.current_c_count) ? `${plural(g.current_c_count, "restaurant")} here. The newest are below.` : "None with these filters.") : "…"}</p>
-        <RestaurantList loading={!cRows} rows={cRows ? cRows.map((r) => ({ ...r, right: <>Graded C on<br /><b>{fmtDay(r.grade_date)}</b></> })) : null}
+        <RestaurantList loading={!cRows} rows={cRows ? cRows.map((r) => ({ ...r, what: "Graded C", date: r.grade_date, extra: r.latest_score != null ? `newest score ${r.latest_score}` : null })) : null}
                         empty="No restaurant has a C with these filters." />
-        <p className="nr-note">Click a restaurant to see all its inspections.</p>
+        <p className="nr-note">A C stays until the next graded visit. Click a restaurant for all its inspections.</p>
       </section>
 
       <AboutBox summary={<>Grades come from the city's restaurant inspections. Newest inspection {dates ? fmtDay(dates.newest_inspection) : "…"}.</>}

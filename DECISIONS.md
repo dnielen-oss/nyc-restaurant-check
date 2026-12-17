@@ -356,3 +356,46 @@ months with the last three. Each chart says "Starts in Jan 2024: older months ar
 - **Rat signs are for the building** (matched by building lot), which can hold several businesses and
   homes. The page says so each time.
 - "Your selection" shows the restaurant's ZIP code.
+
+## 24. A ZIP code map on every topic page
+
+- **One shared map section** (`shared/zipmap.jsx`) on Overview, Grades, Violations and Closures:
+  five stepped colors with a labeled legend, the "Rated on inspections since 2022" tag (#19), and a
+  clickable Worst/Best 10 list beside it. Each page offers only its own measures: Grades = A grades;
+  Violations = critical violations, pests, rat signs; Closures = closures; Overview = all five.
+- **The borough bar chart on Closures is replaced by the ZIP map.** The "Borough with the most
+  closures" card stays.
+- **Restaurant dots on Closures:** the 149 restaurants closed right now that have a map location
+  (150 are closed; one has no location). Dots are dark with a white ring, so they show on every step
+  color, and can be turned off. Hover shows the name and "Closed since"; a click opens its page. No
+  dots elsewhere: hundreds of C grades or pest findings would hide the ZIP colors.
+- **A picked ZIP code follows you.** Clicking one on a map or list outlines it in taxi yellow, shows
+  it in "Your selection", and is kept in the browser's session storage, so the other pages open with
+  it picked. Clear filters (or clicking it again) clears it. The restaurant page always shows the
+  restaurant's own ZIP code.
+- Every map fits the five boroughs (#20).
+
+## 25. Lists that name restaurants are fair to them
+
+The lists of recent C grades, newest pest findings and newest closures (and the finder's "inspected
+most recently") show for each restaurant:
+- what was found and the inspection date ("Graded C Nov 23, 2026", "Pests found Dec 14, 2026",
+  "Closed Dec 10, 2026 · Reopened");
+- what happened since: "No inspection since", or "Inspected again Dec 12, 2026. Grade now: A."
+  (or "Grade pending");
+- its grade now, as the badge;
+- a link to its page here, and "City record ↗": its rows in the city's own NYC Open Data file
+  (43nn-pn8j, filtered to its ID). The city's ABCEats site has no link per restaurant (its pages use
+  the grade-card number, not the restaurant ID), so the Open Data rows are the official record we can
+  link. They are raw data, and the restaurant page says so.
+
+## 26. An automatic page check
+
+`scripts/check_pages.mjs` opens every page of a built site in headless Chrome at 1280 and 1440 px and
+fails if:
+- the filter bar takes more than one row or is wider than the page;
+- the page scrolls sideways, a box sticks out of its card, or text is cut off;
+- a visible sentence has more than 15 words. "About this data" is skipped, and so is the city's own
+  wording (violation texts, restaurant names), marked `class="nr-city"`.
+It passed on all six page views (Overview, Grades, Violations, Closures, the finder and a restaurant)
+at both widths. As a test of the check itself, at 900 px it correctly reports the wrapped filter bar.

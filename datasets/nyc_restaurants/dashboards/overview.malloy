@@ -35,11 +35,4 @@ query: city_rodents is rodent_inspections -> {
   building_active_share is buildings_with_active_signs / nullif(buildings_inspected, 0)
 }
 
-// ── The map: every ZIP code area, rated against the others (follows Cuisine and time) ──────────
-query: map_zips is zip_stats -> {
-  select:
-    zip_area, borough, neighborhoods, shape_geojson, restaurants, inspection_count, graded_count,
-    grade_a_share, closure_count, closures_per_1000, critical_rate, pest_rate,
-    buildings_inspected, buildings_with_active_signs, building_active_share, is_rated, is_rodent_rated,
-    grade_rating, closure_rating, critical_rating, pest_rating, rodent_rating
-}
+// The map's query (map_zips) is in shared/common.malloy: every page has a ZIP code map.

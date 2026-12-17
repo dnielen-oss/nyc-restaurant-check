@@ -18,6 +18,13 @@ function styleReady(el) {
   });
 }
 
+// The id under the mouse: a restaurant dot ("r:<id>") wins over the ZIP code area under it.
+function pointId(e) {
+  const pts = (e && e.points) || [];
+  const p = pts.find((x) => typeof x.customdata === "string" && x.customdata.startsWith("r:")) || pts[0];
+  return p ? (p.location != null ? p.location : p.customdata) : null;
+}
+
 // Hovering a shape calls onHover(id, {x, y, w, h}) or onHover(null); clicking calls onClick(id).
 export function SafeMap({ traces, view, height, viewKey, onHover, onClick, ariaLabel }) {
   const ref = useRef(null);
@@ -49,14 +56,12 @@ export function SafeMap({ traces, view, height, viewKey, onHover, onClick, ariaL
         created.current = true;
         const at = () => mouse.current;
         el.on("plotly_hover", (e) => {
-          const p = e && e.points && e.points[0];
-          const id = p ? (p.location != null ? p.location : p.customdata) : null;
+          const id = pointId(e);
           hover.current && hover.current(id != null ? id : null, at());
         });
         el.on("plotly_unhover", () => hover.current && hover.current(null));
         el.on("plotly_click", (e) => {
-          const p = e && e.points && e.points[0];
-          const id = p ? (p.location != null ? p.location : p.customdata) : null;
+          const id = pointId(e);
           if (id != null && click.current) click.current(id);
         });
       }
@@ -135,7 +140,9 @@ const stepScale = (colors) => colors.map((c, i) => [i / 4, c]);
 // rows: [{ id, shape, step (0..4 or null) }]. Areas with step null are gray ("not enough data").
 // pick: id picked (taxi-yellow outline over a dark edge; the map zooms to it); focus: id hovered in
 // the list (dark outline). onPick(id) when an area is clicked (clicking the picked one clears it).
-export function StepMap({ rows, hover, pick = "", focus = null, onPick, height = 760, ariaLabel, opacity = 0.78 }) {
+// dots (optional): restaurants on top, [{ id, lat, lon, ...}]; dotHover(dot) is its hover text and
+// onDot(id) opens it. They are dark with a white ring, so they show on every step color.
+export function StepMap({ rows, hover, pick = "", focus = null, onPick, height = 760, ariaLabel, opacity = 0.78, dots = null, dotHover, onDot }) {
   const [hov, setHov] = useState(null);
   // The map's real width, so the city fits it exactly (DECISIONS.md #20).
   const box = useRef(null);
@@ -172,20 +179,30 @@ export function StepMap({ rows, hover, pick = "", focus = null, onPick, height =
         line: { width: 8, color: C.header }, hoverinfo: "skip" },
       { type: "scattermap", mode: "lines", name: "pick", ...outline(rows.find((r) => r.id === pick).shape),
         line: { width: 4, color: C.picked }, hoverinfo: "skip" }] : []),
-  ], [geo, rows, pickOn ? pick : "", focusOn ? focus : "", opacity]);
+    ...(dots && dots.length ? [
+      { type: "scattermap", mode: "markers", name: "dot-ring", lat: dots.map((d) => d.lat), lon: dots.map((d) => d.lon),
+        marker: { size: 13, color: "#ffffff" }, hoverinfo: "skip" },
+      { type: "scattermap", mode: "markers", name: "dots", lat: dots.map((d) => d.lat), lon: dots.map((d) => d.lon),
+        customdata: dots.map((d) => `r:${d.id}`), marker: { size: 9, color: C.header }, hoverinfo: "none" }] : []),
+  ], [geo, rows, pickOn ? pick : "", focusOn ? focus : "", opacity, dots]);
   const pickRow = pickOn ? rows.find((r) => r.id === pick) : null;
   const view = useMemo(() => (pickRow ? fitBounds(boundsOf(pickRow.shape), width, height, 6) : fitBounds(cityBounds, width, height, 1.02)),
     [width, height, pickRow, cityBounds]);
-  const row = hov ? rows.find((r) => r.id === hov.id) : null;
+  const isDot = (id) => typeof id === "string" && id.startsWith("r:");
+  const dot = hov && isDot(hov.id) && dots ? dots.find((d) => `r:${d.id}` === hov.id) : null;
+  const row = hov && !dot ? rows.find((r) => r.id === hov.id) : null;
   const flip = hov && hov.pos && hov.pos.x > hov.pos.w - 300;
   return (
     <div ref={box} style={{ position: "relative" }} onMouseLeave={() => setHov(null)}>
       <SafeMap traces={traces} view={view} height={height} viewKey={`step-map-${pickRow ? pick : "all"}-${width}`} ariaLabel={ariaLabel}
                onHover={(id, pos) => setHov(id ? { id, pos } : null)}
-               onClick={(id) => { if (onPick && rows.some((r) => r.id === id)) onPick(id === pick ? "" : id); }} />
-      {row && hov.pos ? (
+               onClick={(id) => {
+                 if (isDot(id)) { if (onDot) onDot(id.slice(2)); return; }
+                 if (onPick && rows.some((r) => r.id === id)) onPick(id === pick ? "" : id);
+               }} />
+      {(row || dot) && hov.pos ? (
         <div className="nr-hover" style={{ top: Math.min(hov.pos.y + 14, height - 120), ...(flip ? { right: hov.pos.w - hov.pos.x + 14 } : { left: hov.pos.x + 14 }) }}>
-          {hover(row)}
+          {dot ? dotHover(dot) : hover(row)}
         </div>
       ) : null}
     </div>

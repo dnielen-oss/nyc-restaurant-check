@@ -48,3 +48,19 @@ query: panel_nearby is restaurants -> {
     limit: 3
   }
 }
+
+// ── The map: every ZIP code area, rated against the others (follows Cuisine; pages pass PERIOD = since 2022: DECISIONS.md #19) ──────────
+query: map_zips is zip_stats -> {
+  select:
+    zip_area, borough, neighborhoods, shape_geojson, restaurants, inspection_count, graded_count,
+    grade_a_share, closure_count, closures_per_1000, critical_rate, pest_rate,
+    buildings_inspected, buildings_with_active_signs, building_active_share, is_rated, is_rodent_rated,
+    grade_rating, closure_rating, critical_rating, pest_rating, rodent_rating
+}
+
+// Restaurant dots on the closures map: restaurants closed right now that have a map location.
+query: closed_now_dots is sel_restaurants -> {
+  where: is_closed_now and latitude is not null and longitude is not null
+  select: camis, name, address, zip_area, cuisine, latitude, longitude, current_grade
+    last_closed is status.last_closed
+}

@@ -1,12 +1,11 @@
-import React, { useMemo, useState } from "react";
-import { useQuery, useUrlState } from "@malloyyo/dashboard";
+import React, { useMemo } from "react";
+import { useQuery } from "@malloyyo/dashboard";
 import {
   C, PageShell, FilterBar, HowTo, AboutBox, FriendlyError, Tile, Switch, usePeriod,
   RATINGS, STEP_TEXT, betterWorse, stepTextColor, ratingHover,
   fmt, fmt1, pct, fmtDay, fmtMonth, plural, picked, pickedZip, rowsOf, firstRow, shortHoods,
 } from "./shared/ui.jsx";
-import { StepMap, StepLegend } from "./shared/map.jsx";
-import { RankedList, usePick } from "./shared/ranked.jsx";
+import { ZipMapSection } from "./shared/zipmap.jsx";
 import { SelectionPanel } from "./shared/selection.jsx";
 
 // Main page: "How clean are NYC's restaurants?" (queries in overview.malloy). Written for people
@@ -14,22 +13,6 @@ import { SelectionPanel } from "./shared/selection.jsx";
 // "About this data" at the bottom. Words: "restaurant" for every food place the city grades,
 // "inspection" for one visit, "critical violation" as the city names it, "rat signs" for
 // active rat signs found by a rodent inspection at the building.
-
-const MAP_H = 760; // taller than wide: the five boroughs fill it
-
-// What colors the map. value: the zip_stats field; show: how a value reads; unit: after the value.
-const MEASURES = [
-  { id: "grade", rating: "grade_rating", field: "grade_a_share", label: "A grades", show: pct, unit: "A grades",
-    best: "Most A grades", worst: "Fewest A grades", what: "Share of graded inspections that gave an A." },
-  { id: "closure", rating: "closure_rating", field: "closures_per_1000", label: "Closures", show: fmt1, unit: "per 1,000 inspections",
-    best: "Fewest closures", worst: "Most closures", what: "Closures by inspectors per 1,000 inspections." },
-  { id: "critical", rating: "critical_rating", field: "critical_rate", label: "Critical violations", show: pct, unit: "of inspections",
-    best: "Fewest critical violations", worst: "Most critical violations", what: "Share of inspections with a critical violation." },
-  { id: "pest", rating: "pest_rating", field: "pest_rate", label: "Pests", show: pct, unit: "of inspections",
-    best: "Fewest pests found", worst: "Most pests found", what: "Share of inspections where the inspector found pests." },
-  { id: "rodent", rating: "rodent_rating", field: "building_active_share", label: "Rat signs", show: pct, unit: "of buildings",
-    best: "Fewest rat signs", worst: "Most rat signs", what: "Share of restaurant buildings where rat signs were found." },
-];
 
 // ── At a glance: four cards, each a different question ───────────────────────────────────────
 function AtAGlance({ where, period, grades, insp, rats, city, cityInsp, cityRats, scoped, cuisine }) {
@@ -53,90 +36,6 @@ function AtAGlance({ where, period, grades, insp, rats, city, cityInsp, cityRats
             line={rats ? `${fmt(rats.buildings_with_active_signs)} of ${plural(rats.buildings_inspected, "inspected building")}, ${period}.` : ""}
             compare={rats ? `${nyc(cityRats) ? `NYC: ${pct(cityRats.building_active_share)}. ` : ""}Found at the building, not one restaurant${cuisine ? " (all cuisines)" : ""}.` : ""} />
     </div>
-  );
-}
-
-// ── The map and its clickable list ───────────────────────────────────────────────────────────
-function ZipMap({ zips, boro, zipFilter, cuisine, period }) {
-  const [measureId, setMeasureId] = useUrlState("color", "grade");
-  const [order, setOrder] = useUrlState("order", "worst");
-  const [pick, setPick] = usePick();
-  const [focus, setFocus] = useState(null);
-  const m = MEASURES.find((x) => x.id === measureId) || MEASURES[0];
-  const r = RATINGS.find((x) => x.key === m.rating);
-  const step = (z) => betterWorse(z[m.rating], r.higherIsBetter);
-  const rows = useMemo(() => (zips || []).map((z) => ({ id: z.zip_area, shape: z.shape_geojson, step: step(z), z })), [zips, measureId]);
-  // Legend: the lowest and highest value in each step (step 0 = much better).
-  const ranges = useMemo(() => [0, 1, 2, 3, 4].map((s) => {
-    const v = rows.filter((x) => x.step === s).map((x) => Number(x.z[m.field]));
-    return v.length ? [Math.min(...v), Math.max(...v)] : null;
-  }), [rows, measureId]);
-  // The list: rated ZIP codes (in the borough filter, if set), worst or best first.
-  const ranked = useMemo(() => {
-    const list = rows.filter((x) => x.step != null && (!boro || x.z.borough === boro));
-    const dir = order === "worst" ? -1 : 1;
-    const sign = r.higherIsBetter ? -1 : 1; // sort by "worse" = lower A share, higher everything else
-    list.sort((a, b) => dir * (a.step - b.step) || dir * sign * (Number(a.z[m.field]) - Number(b.z[m.field])));
-    return list.slice(0, 10);
-  }, [rows, order, boro, measureId]);
-  const best = useMemo(() => {
-    const list = rows.filter((x) => x.step != null && (!boro || x.z.borough === boro));
-    const sign = r.higherIsBetter ? -1 : 1;
-    list.sort((a, b) => a.step - b.step || sign * (Number(a.z[m.field]) - Number(b.z[m.field])));
-    return list.length > 1 ? { top: list[0], bottom: list[list.length - 1] } : null;
-  }, [rows, boro, measureId]);
-  const name = (x) => `${x.id} (${shortHoods(x.z.neighborhoods).split(", ")[0]})`;
-  const fmtV = (v) => (m.id === "closure" ? fmt1(v) : pct(v));
-  const loading = !zips;
-  const shownPick = pick || zipFilter || "";
-  const hover = (x) => {
-    const z = x.z, s = x.step;
-    return (
-      <>
-        <b>{z.zip_area}</b> · {shortHoods(z.neighborhoods)}<br />
-        {s == null ? "Not enough inspections to compare." : (
-          <><span style={{ color: stepTextColor(s), fontWeight: 700 }}>{STEP_TEXT[s]} {s === 2 ? "for NYC" : "than most of NYC"}</span><br />
-            {m.show(z[m.field])} {m.unit}<br />
-            <span style={{ color: C.sub }}>{ratingHover(r, z[m.rating])}</span></>
-        )}
-        <br /><span style={{ color: C.sub }}>{plural(z.restaurants, "restaurant")} inspected. Click to pick.</span>
-      </>
-    );
-  };
-  return (
-    <section className="nr-card" id="map">
-      <h3>Which ZIP codes do better or worse?</h3>
-      <p className="nr-answer">
-        {loading || !best ? "…" : <>{m.best}: <b style={{ color: C.betterText }}>{name(best.top)}</b>. {m.worst}: <b style={{ color: C.worseText }}>{name(best.bottom)}</b>.</>}
-      </p>
-      <p className="nr-period-tag">Rated on inspections {period}. The cards above use the time you picked.</p>
-      <div className="nr-mapctl">
-        <span className="nr-flabel">Color the map by</span>
-        <Switch small label="Color the map by" value={m.id} onChange={(v) => { setMeasureId(v); setFocus(null); }}
-                options={MEASURES.map((x) => [x.id, x.label])} />
-      </div>
-      <div className="nr-mapwrap">
-        <div>
-          {loading ? <div style={{ height: MAP_H, borderRadius: 8, background: C.chrome, display: "flex", alignItems: "center", justifyContent: "center", color: C.sub }}>Loading the map…</div>
-            : <StepMap rows={rows} hover={hover} pick={shownPick} focus={focus} onPick={setPick} height={MAP_H}
-                       ariaLabel={`Map of NYC ZIP codes colored by ${m.label.toLowerCase()}`} />}
-          <StepLegend ranges={ranges} fmtV={fmtV} higherIsBetter={r.higherIsBetter} />
-          <p className="nr-note">{m.what} {cuisine && m.id !== "rodent" ? `${cuisine} restaurants only. ` : ""}{m.id === "rodent" ? "All cuisines. " : ""}{period === "…" ? "" : `Rated on inspections ${period}.`}</p>
-        </div>
-        <div>
-          <div className="nr-mapctl" style={{ justifyContent: "space-between" }}>
-            <span className="nr-flabel">{boro ? `${boro}: ` : ""}{order === "worst" ? "Worst 10" : "Best 10"}</span>
-            <Switch small label="List order" value={order} onChange={setOrder} options={[["worst", "Worst first"], ["best", "Best first"]]} />
-          </div>
-          <p className="nr-hint">Hover to find it on the map. Click to pick it.</p>
-          {loading ? <p className="nr-note">…</p> : (
-            <RankedList label={`ZIP codes, ${order} first`} pick={pick} setPick={setPick} setFocus={setFocus}
-              items={ranked.map((x) => ({ id: x.id, title: x.id, value: fmtV(x.z[m.field]), color: stepTextColor(x.step),
-                sub: `${shortHoods(x.z.neighborhoods)} · ${STEP_TEXT[x.step]}` }))} />
-          )}
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -235,7 +134,7 @@ export default function Dashboard({ givens: rawGivens }) {
       <p className="nr-answer" style={{ margin: 0 }}>{grades ? `${answer} Time: ${period.label}.` : "…"}</p>
       <AtAGlance where={where} period={period.label} grades={grades} insp={val(inspQ)} rats={val(ratsQ)}
                  city={val(cityQ)} cityInsp={val(cityInspQ)} cityRats={val(cityRatsQ)} scoped={scoped} cuisine={cuisine} />
-      <ZipMap zips={wait ? null : rowsOf(zipsQ)} boro={boro} zipFilter={zip} cuisine={cuisine} period={period.ratingLabel} />
+      <ZipMapSection zips={wait ? null : rowsOf(zipsQ)} boro={boro} zipFilter={zip} cuisine={cuisine} period={period.ratingLabel} />
       <About dates={dates} />
     </PageShell>
   );

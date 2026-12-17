@@ -26,12 +26,15 @@ const CSS = `
 .nr-rlist { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
 .nr-rlist li { border-top: 1px solid ${C.line}; }
 .nr-rlist li:first-child { border-top: 0; }
-.nr-rlist button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; width: 100%;
+.nr-rlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 2px 0; }
+.nr-rlist button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: center; width: 100%;
   padding: 7px 6px; cursor: pointer; border-radius: 6px; }
 .nr-rlist button:hover, .nr-rlist button:focus-visible { background: ${C.pickedSoft}; outline: none; }
 .nr-rlist .n { font-weight: 700; }
 .nr-rlist .m { color: ${C.sub}; font-size: 12.5px; }
-.nr-rlist .r { text-align: right; font-size: 13px; color: ${C.sub}; white-space: nowrap; }
+.nr-rlist .r { text-align: right; font-size: 13px; color: ${C.sub}; line-height: 1.45; padding-right: 6px; }
+.nr-rlist .r a { color: ${C.accent}; white-space: nowrap; }
+@media (max-width: 700px) { .nr-rlist li { grid-template-columns: 1fr; } .nr-rlist .r { text-align: left; padding-left: 50px; } }
 .nr-rlist .r b { color: ${C.text}; }
 `;
 export const ChartCss = () => <style>{CSS}</style>;
@@ -49,7 +52,7 @@ export function Bars({ rows, max, loading, empty = "Nothing to show for these fi
         <div key={r.key || r.label} role="listitem" className={`nr-bar${r.onClick ? " click" : ""}`} title={r.title || ""}
              tabIndex={r.onClick ? 0 : undefined} onClick={r.onClick}
              onKeyDown={r.onClick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.onClick(); } } : undefined}>
-          <span className="nr-bar-l">{r.label}{r.sub ? <small>{r.sub}</small> : null}</span>
+          <span className="nr-bar-l"><span className={r.city ? "nr-city" : undefined}>{r.label}</span>{r.sub ? <small>{r.sub}</small> : null}</span>
           <span className="nr-bar-t"><span className="nr-bar-f" style={{ display: "block", width: `${Math.max(0.5, (100 * Number(r.value || 0)) / top)}%`, background: r.color || C.navy }} /></span>
           <span className="nr-bar-v" style={{ color: r.textColor || C.text }}>{r.text}</span>
         </div>
@@ -147,7 +150,25 @@ export function useOpenRestaurant() {
   return (camis) => goTo("restaurant", { RESTAURANT: filters.oneOf(String(camis)) }, false);
 }
 
-// rows: [{ camis, name, address, zip_area, cuisine, current_grade, right (node) }]
+// The city's own rows for one restaurant (NYC Open Data). The city's ABCEats site has no link per
+// restaurant, so this is the official record we can point to (DECISIONS.md #25).
+export const cityRecordUrl = (camis) => `https://data.cityofnewyork.us/resource/43nn-pn8j.json?camis=${encodeURIComponent(String(camis))}`;
+
+const day = (x) => (x ? String(x).slice(0, 10) : "");
+// What happened after the listed inspection: inspected again? graded again?
+export function sinceText(r, date) {
+  const d = day(date), n = day(r.newest_inspection), g = day(r.grade_date);
+  if (!n || n <= d) return "No inspection since.";
+  const graded = g && g > d;
+  if (graded && /^[ABC]$/.test(String(r.current_grade))) return `Inspected again ${fmtDay(n)}. Grade now: ${r.current_grade}.`;
+  if (graded && r.current_grade === "Grade pending") return `Inspected again ${fmtDay(n)}. Grade pending.`;
+  return `Inspected again ${fmtDay(n)}.`;
+}
+
+// Lists that name restaurants, made fair (DECISIONS.md #25): each row says what was found and when,
+// what happened since, the grade it has now, and links to its page and the city's record.
+// rows: [{ camis, name, address, zip_area, cuisine, current_grade, grade_date, newest_inspection,
+//          what (e.g. "Graded C"), date, extra (node, optional) }]
 export function RestaurantList({ rows, loading, empty = "No restaurants match these filters." }) {
   const open = useOpenRestaurant();
   if (loading || !rows) return <Placeholder height={160} />;
@@ -155,13 +176,17 @@ export function RestaurantList({ rows, loading, empty = "No restaurants match th
   return (
     <ul className="nr-rlist">
       {rows.map((r) => (
-        <li key={`${r.camis}-${r.key || ""}`}>
+        <li key={`${r.camis}-${r.key || r.date || ""}`}>
           <button type="button" onClick={() => open(r.camis)} title="Open this restaurant's page">
-            <GradeBadge grade={r.current_grade} />
-            <span><span className="n">{titleCase(r.name)}</span><br />
+            <span title={`Grade now: ${r.current_grade}`}><GradeBadge grade={r.current_grade} /></span>
+            <span><span className="n nr-city">{titleCase(r.name)}</span><br />
               <span className="m">{titleCase(r.address)}{r.zip_area ? `, ${r.zip_area}` : ""}{r.cuisine ? ` · ${r.cuisine}` : ""}</span></span>
-            <span className="r">{r.right}</span>
           </button>
+          <div className="r">
+            <b>{r.what} {fmtDay(r.date)}</b>{r.extra ? <> · {r.extra}</> : null}<br />
+            <span>{sinceText(r, r.date)}</span>{" "}
+            <a href={cityRecordUrl(r.camis)} target="_blank" rel="noopener noreferrer" title="The city's own inspection rows for this restaurant (NYC Open Data, opens in a new tab)">City record ↗</a>
+          </div>
         </li>
       ))}
     </ul>

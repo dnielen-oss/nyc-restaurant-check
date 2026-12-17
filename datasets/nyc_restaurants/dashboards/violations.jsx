@@ -6,6 +6,7 @@ import {
 } from "./shared/ui.jsx";
 import { ChartCss, Bars, Trend, RestaurantList } from "./shared/charts.jsx";
 import { SelectionPanel } from "./shared/selection.jsx";
+import { ZipMapSection } from "./shared/zipmap.jsx";
 import { trendChange, TREND_NOTE } from "./shared/trend.js";
 
 // VIOLATIONS & PESTS page (queries in violations.malloy). Violations are what the inspector found,
@@ -37,6 +38,7 @@ export default function Dashboard({ givens: rawGivens }) {
   const trendQ = useQuery(req("pest_trend"));
   const recentQ = useQuery(req("recent_pests"));
 
+  const zipsQ = useQuery(req("map_zips", ratingGivens));
   const boro = picked(rawGivens.BOROUGH), zip = pickedZip(rawGivens), cuisine = picked(rawGivens.CUISINE);
   const where = zip ? `ZIP code ${zip}` : boro || "New York City";
   const scoped = !!(zip || boro || cuisine);
@@ -50,7 +52,7 @@ export default function Dashboard({ givens: rawGivens }) {
   const change = trend ? trendChange(trend, "pest_rate", "inspection_count") : null;
   const recent = wait ? null : ready(recentQ);
   const nInsp = v ? Number(v.inspection_count) : 0;
-  const errors = [datesQ, cardQ, cityQ, ratQ, kindQ, topQ, pestQ, trendQ, recentQ].map((x) => x.error);
+  const errors = [zipsQ, datesQ, cardQ, cityQ, ratQ, kindQ, topQ, pestQ, trendQ, recentQ].map((x) => x.error);
   const nyc = (txt) => (scoped && city ? txt : "");
   const ratRows = rat ? ["Passed", "Active rat signs", "Failed for another reason"].map((k) => {
     const n = Number(k === "Passed" ? rat.passed_count : k === "Active rat signs" ? rat.active_signs_count : rat.failed_other_count);
@@ -105,13 +107,13 @@ export default function Dashboard({ givens: rawGivens }) {
             sub: Number(r.critical_violation_count) ? `${pct(Number(r.critical_violation_count) / Number(r.violation_count))} of these are critical` : "None critical",
             title: `${fmt(r.violation_count)} violations at ${fmt(r.inspection_count)} inspections`,
           })) : null} max={nInsp || 1} />
-          <p className="nr-note">Share of inspections with at least one violation of that kind, {period.label}. “Pests or what attracts them” includes gaps and garbage, so it is higher than pests found.</p>
+          <p className="nr-note">Share of inspections with this kind of violation, {period.label}. “Pests or what attracts them” also counts gaps and garbage.</p>
         </section>
         <section className="nr-card" id="top">
           <h3>Which violations are most common?</h3>
           <p className="nr-answer">{top && top.length ? `The top one is ${top[0].severity === "Critical" ? "critical" : "not critical"}: ${shortName(top[0].violation).toLowerCase()}.` : "…"}</p>
           <Bars loading={!top} rows={top ? top.map((r, i) => ({
-            key: `${i}`, label: shortName(r.violation), value: Number(r.violation_count), text: fmt(r.violation_count),
+            key: `${i}`, city: true, label: shortName(r.violation), value: Number(r.violation_count), text: fmt(r.violation_count),
             sub: r.severity === "Critical" ? "Critical" : "Not critical", color: r.severity === "Critical" ? C.steps[4] : C.steps[2],
             title: r.violation,
           })) : null} />
@@ -137,6 +139,9 @@ export default function Dashboard({ givens: rawGivens }) {
         </section>
       </div>
 
+      <ZipMapSection title="Where do inspectors find the most problems?" measures={["critical", "pest", "rodent"]} zips={wait ? null : ready(zipsQ)}
+                     boro={boro} zipFilter={zip} cuisine={cuisine} period={period.ratingLabel} />
+
       <section className="nr-card" id="rats">
         <h3>What did rodent inspections find at restaurant buildings?</h3>
         <p className="nr-answer">{rat ? `${pct(Number(rat.passed_count) / Math.max(1, Number(rat.rodent_inspection_count)))} passed; ${pct(rat.active_signs_share)} found active rat signs.` : "…"}</p>
@@ -147,9 +152,9 @@ export default function Dashboard({ givens: rawGivens }) {
       <section className="nr-card" id="recent">
         <h3>Where were pests found most recently?</h3>
         <p className="nr-answer">{recent ? (recent.length ? "The newest inspections that found pests inside are below." : "None with these filters.") : "…"}</p>
-        <RestaurantList loading={!recent} rows={recent ? recent.map((r) => ({ ...r, key: r.inspection_date, right: <>{fmtDay(r.inspection_date)}<br /><b>{plural(r.pest_findings, "pest finding")}</b></> })) : null}
+        <RestaurantList loading={!recent} rows={recent ? recent.map((r) => ({ ...r, what: "Pests found", date: r.inspection_date, extra: plural(r.pest_findings, "finding") })) : null}
                         empty="No pests found with these filters." />
-        <p className="nr-note">A restaurant may have fixed the problem since. Click one to see its newer inspections.</p>
+        <p className="nr-note">A restaurant may have fixed the problem since. The badge is its grade now.</p>
       </section>
 
       <AboutBox summary={<>Violations come from the city's restaurant inspections; rat signs from its rodent inspections. Newest inspection {dates ? fmtDay(dates.newest_inspection) : "…"}.</>}

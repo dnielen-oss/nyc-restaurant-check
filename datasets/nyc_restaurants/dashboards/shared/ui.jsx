@@ -4,6 +4,7 @@
 // Built from Seattle Rent Check's shared/ui.jsx (DECISIONS.md #14).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { filters, useGiven, useQuery, useUrlState } from "@malloyyo/dashboard";
+import { usePick } from "./ranked.jsx";
 
 // ── Colors: one meaning = one color, everywhere (cards, maps, charts, tables) ───────────────
 // The "Brownstone" palette (brownstone and limestone on a warm off-white, patina-green links), chosen
@@ -172,6 +173,9 @@ html, body { background: ${C.bg} !important; color: ${C.text}; margin: 0; }
 .nr-mapwrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
 .nr-mapctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 10px; }
 .nr-mapctl .nr-flabel { margin: 0; }
+.nr-check { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; cursor: pointer; }
+.nr-check input { width: 16px; height: 16px; accent-color: ${C.navy}; margin: 0; }
+.nr-dot-key { width: 10px; height: 10px; border-radius: 50%; background: ${C.header}; box-shadow: 0 0 0 2px #fff, 0 0 0 3px ${C.chromeLine}; }
 .nr-steplegend { display: grid; gap: 3px; margin-top: 10px; font-size: 13px; color: ${C.text}; }
 .nr-step { display: flex; align-items: center; gap: 8px; }
 .nr-step-box { width: 22px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.12); flex: none; }
@@ -365,7 +369,7 @@ function RestaurantBar({ givens }) {
 
 function FullFilterBar({ givens, period }) {
   const boroG = useGiven("BOROUGH"), zipG = useGiven("ZIP"), cuisineG = useGiven("CUISINE");
-  const [pick, setPick] = useUrlState("pick", "");
+  const [pick, setPick] = usePick();
   const [searchKey, setSearchKey] = useState(0);
   const boroQ = useQuery({ query: "borough_suggest" });
   const zipQ = useQuery({ query: "zip_suggest", givens });

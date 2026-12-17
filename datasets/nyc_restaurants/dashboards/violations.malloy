@@ -59,6 +59,8 @@ query: recent_pests is sel_inspections -> {
     zip_area is restaurant.zip_area
     cuisine is restaurant.cuisine
     current_grade is restaurant.current_grade
+    newest_inspection is restaurant.status.newest_inspection
+    grade_date is restaurant.status.current_grade_date
   order_by: inspection_date desc
   limit: 12
 }

@@ -4,7 +4,7 @@ import {
   C, PageShell, FilterBar, HowTo, AboutBox, FriendlyError, Tile, RestaurantSearch, usePageData, ready, firstRow,
   fmt, fmtDay, plural, picked, titleCase, rgba,
 } from "./shared/ui.jsx";
-import { ChartCss, Trend, GradeBadge, RestaurantList, Placeholder } from "./shared/charts.jsx";
+import { ChartCss, Trend, GradeBadge, RestaurantList, Placeholder, cityRecordUrl } from "./shared/charts.jsx";
 import { SelectionPanel } from "./shared/selection.jsx";
 
 // RESTAURANT page (queries in restaurant.malloy): one restaurant, picked by search or from a list
@@ -35,7 +35,7 @@ function Finder({ givens, req, wait }) {
       </section>
       <section className="nr-card" id="examples">
         <h3>Inspected most recently</h3>
-        <RestaurantList loading={!ex} rows={ex ? ex.map((r) => ({ ...r, right: fmtDay(r.newest) })) : null} />
+        <RestaurantList loading={!ex} rows={ex ? ex.map((r) => ({ ...r, what: "Inspected", date: r.newest, newest_inspection: r.newest })) : null} />
       </section>
     </>
   );
@@ -83,6 +83,7 @@ export default function Dashboard({ givens: rawGivens }) {
           <header>
             <h1>{info ? titleCase(info.name) : "…"}</h1>
             <p className="nr-lead">{info ? <>{titleCase(info.address)}, {info.borough_name}{info.zip_area ? ` ${info.zip_area}` : ""}{info.neighborhood ? ` · ${info.neighborhood}` : ""} · {info.cuisine || "Cuisine not listed"}</> : "…"}</p>
+            {info ? <p className="nr-note" style={{ margin: "4px 0 0" }}><a href={cityRecordUrl(info.camis)} target="_blank" rel="noopener noreferrer" style={{ color: C.accent }}>See the city's own record ↗</a> (NYC Open Data, raw data)</p> : null}
           </header>
           <HowTo steps={[
             { text: "Check its grade and score.", target: "glance" },
@@ -132,7 +133,7 @@ export default function Dashboard({ givens: rawGivens }) {
                       <li key={i} style={{ borderLeft: `4px solid ${v.severity === "Critical" ? C.steps[4] : C.steps[2]}`, paddingLeft: 10 }}>
                         {v.severity === "Critical" ? <Tag color="#fff" bg={C.steps[4]}>Critical</Tag> : <Tag color={C.text} bg={C.steps[2]}>Not critical</Tag>}
                         {v.is_pest_finding ? <Tag color={C.worseText} bg={rgba(C.steps[4], 0.15)}>Pests</Tag> : null}
-                        <div style={{ marginTop: 2 }}>{v.violation}.</div>
+                        <div className="nr-city" style={{ marginTop: 2 }}>{v.violation}.</div>
                       </li>
                     ))}
                   </ul>
