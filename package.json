@@ -1,0 +1,8 @@
+{
+  "name": "nyc-restaurant-check",
+  "private": true,
+  "description": "Dashboard dependencies bundled into the site by `malloyyo dashboard bundle` (Plotly draws the street maps).",
+  "dependencies": {
+    "plotly.js-dist-min": "3.1.0"
+  }
+}

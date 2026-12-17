@@ -4,6 +4,7 @@ __pycache__/
 data/raw/
 data/.last/
 site_local/
+site_local_b/
 node_modules/
 screenshots/
 .claude/

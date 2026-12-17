@@ -3,7 +3,7 @@
 A free dashboard of New York City restaurant health inspections: grades, violations, closures and
 rodent inspections, by ZIP code, neighborhood and restaurant.
 
-**Work in progress.** Stages 1 and 2 of 6: the data, its daily refresh and the Malloy model. The full README comes with the
+**Work in progress.** Stages 1 to 3 of 6: the data, its daily refresh, the Malloy model and the Overview page. The full README comes with the
 site. Every decision so far is in [DECISIONS.md](DECISIONS.md).
 
 ## Data so far
@@ -40,3 +40,17 @@ malloyyo 0.2.81 installed (`npm install -g @malloydata/malloyyo@0.2.81`):
 ```bash
 .venv/Scripts/python scripts/check_model.py
 ```
+
+## The pages
+
+The pages are in [datasets/nyc_restaurants/dashboards/](datasets/nyc_restaurants/dashboards/), with the
+shared frame, palettes, map and "Your selection" panel in `shared/` (DECISIONS.md #14-17). To build and
+view the site locally:
+
+```bash
+npm install                                        # Plotly, for the maps
+.venv/Scripts/python -m http.server 8020           # in a second terminal, from the repo root
+.venv/Scripts/python scripts/bundle_site.py --data-url http://localhost:8020/data --out site_local
+```
+
+Then open http://localhost:8020/site_local/.

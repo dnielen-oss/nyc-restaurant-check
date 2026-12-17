@@ -243,3 +243,61 @@ written separately from the city's rules, then compares them. On 2026-12-17 all 
 
 Not checked here: how the ratings change when the Cuisine or date filter is set. That is checked
 on the pages (stage 3 and 4).
+
+## 14. Pages: Seattle Rent Check's frame, rebuilt for NYC
+
+The pages reuse what worked in Seattle Rent Check (`dashboards/shared/`): a navy header with Title
+Case page tabs, centered; one filter bar with **Clear filters** at the right; a pinned "Your
+selection" panel; a short "How to use this page" box whose three steps jump to their sections; and
+"About this data" collapsed under a one-line summary. CSS classes start with `nr-`.
+
+- **One-row filter bar:** Borough, ZIP code, Cuisine, Find a restaurant, Time and Clear filters stay
+  on one row at 1280 and 1440 px wide (checked); they wrap only below about 1100 px.
+- **Time** is a switch, not a date picker: *Last 12 months* (default) or *Since 2022*. Both end at
+  the newest inspection in the data, and the page says so ("last 12 months, to Dec 2026").
+- **Tabs for later pages** (Grades & Scores, Violations & Pests, Closures) are shown but not
+  clickable until stage 4. Restaurant search works; the restaurant pages come in stage 4.
+- **No "0" while loading:** every query waits for the data dates, and every number shows "…" until
+  its query is back (checked with a screenshot taken mid-load).
+- **Preview:** the browser pane blocks `malloyyo dashboard dev`'s inner frame, so pages are checked on
+  the built site (`scripts/bundle_site.py`, served locally), as the published site will run.
+
+## 15. Two palettes; meanings never change
+
+`shared/ui.jsx` has a `PALETTE` switch with two NYC-inspired options, colors only:
+**A "Harbor"** (harbor navy and steel blue on white) and **B "Brownstone"** (brownstone and
+limestone on warm off-white). The user picks one after stage 3. Only the frame changes between them.
+These colors mean the same thing in both, on every page:
+
+- **Better** is blue, **worse** is rust, **about average** is warm gray. Blue and orange stay apart
+  for the common kinds of color blindness, and every step also has a word ("Much better" ...).
+- **What you picked** is taxi yellow, drawn over a dark edge so it shows on any color. Nothing else
+  uses it.
+- **Not enough data** is near white with a dashed edge in legends, so it can't be mistaken for
+  "about average".
+
+## 16. Ratings read as better or worse, never higher or lower
+
+For A grades a higher number is better; for closures, critical violations, pests and rat signs a
+higher number is worse. So the pages never show "much higher" as the headline. The model's 0-4
+ratings (#12) are turned into one direction: **Much better / Better / About average / Worse / Much
+worse than most of NYC**, colored blue to rust. The underlying "much lower / much higher" wording is
+only in the hover text and in "About this data". The cards say "Higher is better" or "Lower is
+better" under each number.
+
+## 17. The Overview page
+
+- **Question headings with a one-sentence answer**, written from the data: "How are restaurants
+  doing in New York City?" and "Which ZIP codes do better or worse?".
+- **Four cards, each a different question:** restaurants with an A right now; inspections with a
+  critical violation; closures by inspectors (and how many are still closed); restaurant buildings
+  with rat signs. With a borough or ZIP code picked, each card adds the NYC number to compare.
+- **The map** colors every ZIP code area by one of five ratings (A grades by default), in five steps.
+  Next to it, a clickable list: the worst or best 10 (within the borough filter, if set). Hovering a
+  list item outlines it on the map; clicking picks it (taxi yellow, map zooms in, "Your selection"
+  shows it) and offers "Filter page to this ZIP code".
+- **"Your selection"** is one slim line until a ZIP code is picked. Then it shows the ZIP code, its
+  neighborhoods and borough, its five ratings, and a "Nearby" block (restaurants, closed now, most
+  common cuisines).
+- **Fewer rated areas in the last 12 months:** 100 of 177 ZIP code areas have enough inspections to
+  compare in the last 12 months (157 with no date filter). The rest are shown as "not enough data".
