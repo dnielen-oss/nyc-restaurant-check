@@ -8,8 +8,10 @@ Local test (then serve the repo root:  python -m http.server 8020  and open
 http://localhost:8020/site_local/):
     python scripts/bundle_site.py --data-url http://localhost:8020/data --out site_local
 
-Published site (stage 6):
-    python scripts/bundle_site.py --data-url https://raw.githubusercontent.com/<user>/<repo>/main/data --out docs
+Published site (.github/workflows/site.yml, DECISIONS.md #28): build against the local server, check
+the pages, then point the site at the copy of data/ that is published with it:
+    python scripts/bundle_site.py --data-url http://localhost:8020/data --out _site \
+        --site-data-url https://dnielen-oss.github.io/nyc-restaurant-check/data
 """
 import argparse
 import subprocess
@@ -24,6 +26,7 @@ TITLE = "NYC Restaurant Check"
 ap = argparse.ArgumentParser()
 ap.add_argument("--data-url", required=True, help="base URL of the data/ folder, no trailing slash")
 ap.add_argument("--out", default="site_local", help="output folder, relative to the repo root")
+ap.add_argument("--site-data-url", help="after bundling, read the data from this URL instead (the published copy)")
 args = ap.parse_args()
 
 original = STORAGE.read_text(encoding="utf-8", newline="\n")
@@ -43,4 +46,12 @@ finally:
 if rc == 0:
     # hide malloyyo's own top bar (the pages have a navy header with tabs) and open the main page
     rc = subprocess.run(["node", str(ROOT / "scripts" / "finish_site.mjs"), str(out)]).returncode
+if rc == 0 and args.site_data_url:
+    # The data address is only in the bundled model text (assets/model-files.js).
+    files = [f for f in out.rglob("*.js") if args.data_url.rstrip("/") + "/" in f.read_text(encoding="utf-8", errors="ignore")]
+    if not files:
+        sys.exit(f"--site-data-url: {args.data_url} not found in the built site")
+    for f in files:
+        f.write_text(f.read_text(encoding="utf-8").replace(args.data_url.rstrip("/") + "/", args.site_data_url.rstrip("/") + "/"), encoding="utf-8")
+        print(f"  data address set to {args.site_data_url} in {f.relative_to(out)}")
 sys.exit(rc)

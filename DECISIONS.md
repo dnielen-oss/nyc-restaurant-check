@@ -399,3 +399,30 @@ fails if:
   wording (violation texts, restaurant names), marked `class="nr-city"`.
 It passed on all six page views (Overview, Grades, Violations, Closures, the finder and a restaurant)
 at both widths. As a test of the check itself, at 900 px it correctly reports the wrapped filter bar.
+
+## 27. Privacy scan before going public
+
+Before the repository was made public, its whole history was checked:
+- **Commits:** every author and committer is the GitHub no-reply address (the owner's, or the
+  refresh bot's). No personal email.
+- **Files, every version:** no email address, personal name, or local folder path (searched for the
+  owner's email and name, `C:/Users`, `OneDrive`, `AppData`).
+- **Secrets, every version:** no GitHub, AWS, Slack or other tokens, private keys, or hard-coded
+  passwords. The only token is an optional `SOCRATA_APP_TOKEN` read from a repository secret, and
+  none is set (#3).
+- **Data, every version:** no phone column; restaurants keep business data only; rodent inspections
+  keep job ID, date, type, result and building lot, never an address (#2).
+- Screenshots, local builds, `.claude/` and the raw downloads are not tracked (`.gitignore`).
+
+## 28. Publishing on GitHub Pages
+
+- **The site and its data are published together.** `site.yml` copies `data/*.parquet` into the
+  site, and the pages read them from https://dnielen-oss.github.io/nyc-restaurant-check/data. The
+  pages always match the data they were built with, and no second host is needed.
+- **When:** on every push to main, by hand, and after each daily refresh (refresh.yml calls
+  site.yml, because a push made by a workflow doesn't start other workflows).
+- **Checked before publishing:** the pages are built against a local copy of the data, and
+  `scripts/check_pages.mjs` (#26) runs on them. A failed check shows as a warning but doesn't stop
+  the publish, so a wording problem never leaves the data out of date.
+- malloyyo stays pinned at 0.2.81 in the workflow.
+- The README says the site is independent and not made by or for the City of New York.

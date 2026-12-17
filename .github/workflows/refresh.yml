@@ -1,8 +1,8 @@
 # Automatic data refresh (DECISIONS.md #8).
 #
 # Daily: download the restaurant inspections and rodent inspections from NYC Open Data, rebuild
-# data/*.parquet, check them, and commit. The site reads data/ from this repository, so a commit
-# updates it.
+# data/*.parquet, check them, and commit. Then the publish job (site.yml) rebuilds the site with the new
+# data. (A push made by a workflow doesn't start other workflows, so it is called from here.)
 # Monthly (the first run of each month, or "refresh_all" on a manual run): also download the rarely
 # changing map layers (ZIP code areas and neighborhoods). Between monthly downloads they are kept in
 # the Actions cache.
@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: write
+  pages: write      # for the publish job below
+  id-token: write
 
 concurrency:
   group: refresh-data
@@ -97,3 +99,7 @@ jobs:
             data/raw/zip_areas.geojson
             data/raw/ntas_2020.geojson
           key: raw-monthly-${{ steps.month.outputs.key }}
+
+  publish:
+    needs: refresh
+    uses: ./.github/workflows/site.yml

@@ -1,0 +1,89 @@
+# Build the site and publish it on GitHub Pages (DECISIONS.md #28).
+#
+# Runs on every push to main, by hand, and after each daily data refresh (refresh.yml calls it).
+# The site and a copy of data/*.parquet are published together, so the pages always read the data
+# they were built with: https://dnielen-oss.github.io/nyc-restaurant-check/
+#
+# 1. Serve the repo on localhost and bundle the pages against that data.
+# 2. Check every page at 1280 and 1440 px (scripts/check_pages.mjs). A failed check is shown as a
+#    warning but does not stop the publish, so a wording problem never leaves the data out of date.
+# 3. Point the pages at the published copy of data/ and deploy.
+
+name: Publish site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONIOENCODING: utf-8
+      SITE_DATA_URL: https://dnielen-oss.github.io/nyc-restaurant-check/data
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main   # after a data refresh, the new commit, not the one that started the run
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install tools
+        run: |
+          npm ci
+          npm install -g @malloydata/malloyyo@0.2.81   # pinned: the version the pages are written for
+
+      - name: Serve the data locally
+        run: |
+          python -m http.server 8020 --bind 127.0.0.1 > /dev/null 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8020/data/build_info.parquet -o /dev/null && break; sleep 1; done
+
+      - name: Build the pages
+        run: python scripts/bundle_site.py --data-url http://localhost:8020/data --out _site
+
+      - name: Check the pages (1280 and 1440 px)
+        continue-on-error: true
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: node scripts/check_pages.mjs http://localhost:8020/_site
+
+      - name: Point the pages at the published data
+        run: |
+          mkdir -p _site/data
+          cp data/*.parquet _site/data/
+          grep -rl "http://localhost:8020/data/" _site --include=*.js | xargs sed -i "s#http://localhost:8020/data/#${SITE_DATA_URL}/#g"
+          if grep -rq "localhost:8020" _site --include=*.js; then echo "localhost address left in the site"; exit 1; fi
+          touch _site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
